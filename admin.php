@@ -145,6 +145,8 @@ function duration_label($minutes) {
     .side-brand-text { font-size: 14px; font-weight: 700; color: var(--text); }
     .side-brand-text span { color: var(--red); }
     .side-nav { flex: 1; padding: 4px 12px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+    .side-group-label { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #888888; padding: 0 12px; margin-top: 16px; margin-bottom: 6px; user-select: none; }
+    .side-group-label:first-child { margin-top: 4px; }
     .side-link { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: 0 6px 6px 0; font-size: 13px; font-weight: 500; color: var(--muted); text-decoration: none; border-left: 3px solid transparent; transition: all 0.15s; white-space: nowrap; }
     .side-link:hover { background: var(--card); color: var(--text); }
     .side-link.active { background: var(--red-dim); color: var(--red); font-weight: 600; border-left-color: var(--red); }
@@ -252,13 +254,20 @@ function duration_label($minutes) {
     <div class="side-brand-text">FitX <span>Admin</span></div>
   </a>
   <nav class="side-nav">
+    <div class="side-group-label">Main</div>
     <a href="admin.php" class="side-link active">⊞ Dashboard</a>
+
+    <div class="side-group-label">Membership &amp; Sales</div>
     <a href="all_members.php" class="side-link">👥 Members</a>
     <a href="payments.php" class="side-link">💳 Payments</a>
-    <a href="admin_enroll_rfid.php" class="side-link">📶 Enroll RFID</a>
+
+    <div class="side-group-label">Access &amp; Hardware</div>
     <a href="admin_access_codes.php" class="side-link">🔑 Access Codes</a>
+    <a href="admin_enroll_rfid.php" class="side-link">🏷️ Enroll RFID</a>
     <a href="admin_checkin.php" class="side-link">🚪 Check-In Kiosk</a>
-    <a href="analytics.php" class="side-link">📈 Analytics</a>
+
+    <div class="side-group-label">System</div>
+    <a href="analytics.php" class="side-link">📊 Analytics</a>
     <a href="settings.php" class="side-link">⚙️ Settings</a>
   </nav>
   <div class="side-bottom">
