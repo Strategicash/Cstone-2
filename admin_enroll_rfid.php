@@ -41,7 +41,10 @@ $members = $conn->query("SELECT id, full_name, email, rfid_card_id FROM users WH
 <html lang="en">
 <head>
   <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="theme-color" content="#0d0d0d"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black"/>
   <title>FitX Admin — Enroll RFID</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>
   <style>
@@ -76,6 +79,8 @@ $members = $conn->query("SELECT id, full_name, email, rfid_card_id FROM users WH
     .side-brand-text { font-size: 14px; font-weight: 700; color: var(--text); }
     .side-brand-text span { color: var(--red); }
     .side-nav { flex: 1; padding: 4px 12px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+    .side-group-label { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #888888; padding: 0 12px; margin-top: 16px; margin-bottom: 6px; user-select: none; }
+    .side-group-label:first-child { margin-top: 4px; }
     .side-link { display: flex; align-items: center; gap: 9px; padding: 9px 12px; border-radius: 0 6px 6px 0; font-size: 13px; font-weight: 500; color: var(--muted); text-decoration: none; border-left: 3px solid transparent; transition: all 0.15s; white-space: nowrap; }
     .side-link:hover { background: var(--card); color: var(--text); }
     .side-link.active { background: var(--red-dim); color: var(--red); font-weight: 600; border-left-color: var(--red); }
@@ -133,25 +138,66 @@ $members = $conn->query("SELECT id, full_name, email, rfid_card_id FROM users WH
     .pill.linked    { background: var(--green-dim); color: #4ade80; }
     .pill.unlinked  { background: var(--red-dim);   color: #f87171; }
 
-    @media (max-width: 768px) { .sidebar { position: static; width: 100%; height: auto; border-right: none; border-bottom: 1px solid var(--border); } .main { margin-left: 0; } .wrapper { padding: 20px 16px; } }
+    /* ===== RESPONSIVE (iPhone / iPad) ===== */
+    html { -webkit-text-size-adjust: 100%; }
+    .topbar, .backdrop { display: none; }
+    .section-body { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .td-name, .td-email { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
+    .cell-ellip { display: inline-block; vertical-align: top; min-width: 0; max-width: 240px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    @supports (height: 100dvh) { body, .main { min-height: 100dvh; } .sidebar { height: 100dvh; } }
+    @media (max-width: 1024px) {
+      .topbar { display: flex !important; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 150; height: calc(var(--nav-h) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); background: var(--surface); border-bottom: 1px solid var(--border); }
+      .nav-toggle { width: 44px; height: 44px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--border2); background: var(--card); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+      .topbar-brand { display: flex; align-items: center; gap: 10px; text-decoration: none; min-width: 0; flex: 1; }
+      .topbar-title { font-size: 14px; font-weight: 700; color: var(--text); white-space: nowrap; }
+      .topbar-title span { color: var(--red); }
+      .topbar-avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--red); color: #fff; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+      .sidebar { position: fixed !important; top: 0 !important; left: 0 !important; width: min(280px, 85vw) !important; height: 100vh !important; z-index: 300 !important; transform: translateX(-100%) !important; visibility: hidden !important; display: block !important; border-right: 1px solid var(--border) !important; border-bottom: none !important; transition: transform .25s ease, visibility 0s linear .25s; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+      .sidebar.open { transform: translateX(0) !important; visibility: visible !important; transition: transform .25s ease, visibility 0s; box-shadow: 8px 0 32px rgba(0,0,0,.55); }
+      .side-nav { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+      .backdrop { display: block !important; position: fixed; inset: 0; z-index: 250; background: rgba(0,0,0,.6); opacity: 0; pointer-events: none; transition: opacity .25s ease; }
+      .backdrop.show { opacity: 1; pointer-events: auto; }
+      body.nav-open { overflow: hidden; }
+      .main { margin-left: 0 !important; }
+      .wrapper { padding: 22px max(16px, env(safe-area-inset-right)) 28px max(16px, env(safe-area-inset-left)) !important; }
+      .side-link { min-height: 44px; padding: 12px 14px; }
+      .side-logout { padding: 12px; }
+    }
   </style>
 </head>
 <body>
 
+<header class="topbar">
+  <button type="button" class="nav-toggle" id="navToggle" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">&#9776;</button>
+  <a href="admin.php" class="topbar-brand">
+    <div class="side-logo">FX</div>
+    <div class="topbar-title">FitX <span>Admin</span></div>
+  </a>
+  <div class="topbar-avatar"><?= strtoupper(substr($admin_name, 0, 1)) ?></div>
+</header>
+<div class="backdrop" id="navBackdrop"></div>
+
 <!-- SIDEBAR -->
-<aside class="sidebar">
+<aside class="sidebar" id="sidebar">
   <a href="admin.php" class="side-brand">
     <div class="side-logo">FX</div>
     <div class="side-brand-text">FitX <span>Admin</span></div>
   </a>
   <nav class="side-nav">
+    <div class="side-group-label">Main</div>
     <a href="admin.php" class="side-link">⊞ Dashboard</a>
+
+    <div class="side-group-label">Membership &amp; Sales</div>
     <a href="all_members.php" class="side-link">👥 Members</a>
     <a href="payments.php" class="side-link">💳 Payments</a>
-    <a href="admin_enroll_rfid.php" class="side-link active">📶 Enroll RFID</a>
+
+    <div class="side-group-label">Access &amp; Hardware</div>
     <a href="admin_access_codes.php" class="side-link">🔑 Access Codes</a>
+    <a href="admin_enroll_rfid.php" class="side-link active">🏷️ Enroll RFID</a>
     <a href="admin_checkin.php" class="side-link">🚪 Check-In Kiosk</a>
-    <a href="analytics.php" class="side-link">📈 Analytics</a>
+
+    <div class="side-group-label">System</div>
+    <a href="analytics.php" class="side-link">📊 Analytics</a>
     <a href="settings.php" class="side-link">⚙️ Settings</a>
   </nav>
   <div class="side-bottom">
@@ -200,13 +246,14 @@ $members = $conn->query("SELECT id, full_name, email, rfid_card_id FROM users WH
 
   <div class="section">
     <div class="section-head"><span class="section-title">Currently Enrolled</span></div>
+    <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;">
     <table>
       <thead><tr><th>Name</th><th>Email</th><th>Card Status</th></tr></thead>
       <tbody>
         <?php while ($m = $members->fetch_assoc()): ?>
           <tr>
-            <td class="td-name"><?= htmlspecialchars($m['full_name']) ?></td>
-            <td><?= htmlspecialchars($m['email']) ?></td>
+            <td class="td-name"><span class="cell-ellip"><?= htmlspecialchars($m['full_name']) ?></span></td>
+            <td><span class="cell-ellip"><?= htmlspecialchars($m['email']) ?></span></td>
             <td>
               <?php if ($m['rfid_card_id']): ?>
                 <span class="pill linked"><?= htmlspecialchars($m['rfid_card_id']) ?></span>
@@ -218,6 +265,7 @@ $members = $conn->query("SELECT id, full_name, email, rfid_card_id FROM users WH
         <?php endwhile; ?>
       </tbody>
     </table>
+    </div>
   </div>
 </div>
 
@@ -230,5 +278,21 @@ $members = $conn->query("SELECT id, full_name, email, rfid_card_id FROM users WH
   });
 </script>
 </div><!-- /.main -->
+<script>
+(function () {
+  var sb = document.getElementById('sidebar'), bd = document.getElementById('navBackdrop'), btn = document.getElementById('navToggle');
+  if (!sb || !bd || !btn) return;
+  function setOpen(o) {
+    sb.classList.toggle('open', o); bd.classList.toggle('show', o);
+    document.body.classList.toggle('nav-open', o);
+    btn.setAttribute('aria-expanded', o ? 'true' : 'false');
+  }
+  btn.addEventListener('click', function () { setOpen(!sb.classList.contains('open')); });
+  bd.addEventListener('click', function () { setOpen(false); });
+  sb.addEventListener('click', function (e) { if (e.target.closest('a')) setOpen(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setOpen(false); });
+  window.addEventListener('resize', function () { if (window.innerWidth > 1024) setOpen(false); });
+})();
+</script>
 </body>
 </html>

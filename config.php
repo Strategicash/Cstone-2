@@ -1,6 +1,22 @@
 <?php
+// Enable error reporting to see what's wrong
+ini_set('display_errors', 1);
+ini_set('display_startup_errors', 1);
+error_reporting(E_ALL);
+
 session_start();
-$conn = new mysqli('localhost', 'root', '', 'red iron');
+
+// Local XAMPP (Windows) vs InfinityFree (Linux): pick the database automatically.
+$__isLocal = (PHP_OS_FAMILY === 'Windows') || (stripos(__DIR__, 'xampp') !== false);
+
+if ($__isLocal) {
+    // ---- LOCAL XAMPP ----
+    $conn = new mysqli('localhost', 'root', '', 'red iron');
+} else {
+    // ---- INFINITYFREE (unchanged) ----
+    $conn = new mysqli('sql208.infinityfree.com', 'if0_43189471', 'herrickseli03', 'if0_43189471_fitxgym');
+}
+
 if ($conn->connect_error) {
     die("Connection failed: " . $conn->connect_error);
 }

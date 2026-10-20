@@ -1,0 +1,16 @@
+{
+    "name": "InfinityFree Live",
+    "host": "ftpupload.net",
+    "protocol": "ftp",
+    "port": 21,
+    "username": "if0_43189471",
+    "password": "herrickseli03",
+    "remotePath": "htdocs/",
+    "uploadOnSave": true,
+    "context": "./",
+    "ignore": [
+        "fitx_mobile/**",
+        ".git/**",
+        ".vscode/**"
+    ]
+}

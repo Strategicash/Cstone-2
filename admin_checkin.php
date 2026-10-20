@@ -9,7 +9,10 @@ $admin_name = $_SESSION['full_name'] ?? 'Admin';
 <html lang="en">
 <head>
   <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="theme-color" content="#0d0d0d"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black"/>
   <title>FitX Admin — Check-In Kiosk</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>
   <style>
@@ -74,6 +77,16 @@ $admin_name = $_SESSION['full_name'] ?? 'Admin';
     #hiddenInput { position: absolute; opacity: 0; pointer-events: none; }
 
     @media (max-width: 768px) { .nav-links { display: none; } }
+
+    /* ===== RESPONSIVE (iPhone / iPad) ===== */
+    html { -webkit-text-size-adjust: 100%; }
+    @supports (height: 100dvh) { .kiosk-stage { height: calc(100dvh - var(--nav-h)); } }
+    @media (max-width: 480px) {
+      .topnav { padding: 0 14px; gap: 10px; }
+      .nav-right { gap: 8px; }
+      .nav-time { display: none; }
+      .nav-admin-name { max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    }
   </style>
 </head>
 <body>
@@ -92,7 +105,7 @@ $admin_name = $_SESSION['full_name'] ?? 'Admin';
   <a href="admin_enroll_rfid.php"     class="nav-link">📶 Enroll RFID</a>
   <a href="admin_checkin.php"         class="nav-link">🚪 Check-In Kiosk</a>
   <a href="analytics.php"             class="nav-link">📈 Analytics</a>
-  <a href="admin_client_activity.php" class="nav-link">📋 Client Activity</a>
+  <a href="admin_access_codes.php"    class="nav-link">🔑 Access Codes</a>
   <a href="settings.php"              class="nav-link">⚙️ Settings</a>
 </div>
   <div class="nav-right">
@@ -110,7 +123,7 @@ $admin_name = $_SESSION['full_name'] ?? 'Admin';
   <div id="idleView" class="kiosk">
     <div class="icon pulse">🔓</div>
     <h1>FitX Training Club</h1>
-    <h2>Tap your card to check in</h2>
+    <h2>Tap your card to check in or out</h2>
     <div class="idle-text">Waiting for RFID scan…</div>
   </div>
   <div id="resultView" class="kiosk" style="display:none;">

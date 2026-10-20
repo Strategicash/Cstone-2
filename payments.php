@@ -4,14 +4,48 @@ if (!isset($_SESSION['user_id'])) { header('Location: index.php'); exit; }
 if (($_SESSION['role'] ?? '') !== 'admin') { header('Location: index.php'); exit; }
 $admin_name = $_SESSION['full_name'] ?? 'Admin';
 
-// Approve a pending payment (merged in from admin_approve_payments.php)
+function payment_plan_days($description, $amount) {
+    $d = strtolower((string)$description);
+    if (strpos($d, 'daily') !== false || strpos($d, '1 day') !== false) return 1;
+    if (strpos($d, 'weekly') !== false || strpos($d, '1 week') !== false) return 7;
+    if (strpos($d, '3 month') !== false || strpos($d, 'quarter') !== false) return 90;
+    if (strpos($d, 'annual') !== false || strpos($d, 'year') !== false) return 365;
+    if ($amount <= 100) return 1;
+    if ($amount <= 500) return 7;
+    if ($amount >= 15000) return 365;
+    if ($amount >= 4000) return 90;
+    return 30;
+}
+
+function payment_plan_label($days) {
+    $labels = [1 => '1 Day', 7 => '1 Week', 30 => '1 Month', 90 => '3 Months', 365 => '1 Year'];
+    return $labels[$days] ?? $days . ' Days';
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['payment_id'])) {
-    $payment_id = intval($_POST['payment_id']);
-    $duration = intval($_POST['duration_days']);
-    $stmt = $conn->prepare("UPDATE payments SET status = 'paid', paid_at = NOW(), expires_at = DATE_ADD(NOW(), INTERVAL ? DAY), plan_duration_days = ? WHERE id = ?");
-    $stmt->bind_param("iii", $duration, $duration, $payment_id);
+    $payment_id = (int)($_POST['payment_id'] ?? 0);
+
+    $stmt = $conn->prepare("SELECT id, user_id, description, amount FROM payments WHERE id = ? AND status = 'pending' LIMIT 1");
+    $stmt->bind_param("i", $payment_id);
     $stmt->execute();
+    $payment = $stmt->get_result()->fetch_assoc();
     $stmt->close();
+
+    if ($payment) {
+        $duration_days = payment_plan_days($payment['description'], (float)$payment['amount']);
+
+        $stmt = $conn->prepare("SELECT MAX(expires_at) AS current_expiry FROM payments WHERE user_id = ? AND status = 'paid'");
+        $stmt->bind_param("i", $payment['user_id']);
+        $stmt->execute();
+        $current_expiry = $stmt->get_result()->fetch_assoc()['current_expiry'] ?? null;
+        $stmt->close();
+
+        $stmt = $conn->prepare("UPDATE payments SET status = 'paid', paid_at = NOW(), expires_at = DATE_ADD(IF(? IS NULL OR ? < CURDATE(), CURDATE(), ?), INTERVAL ? DAY), plan_duration_days = ? WHERE id = ? AND status = 'pending'");
+        $stmt->bind_param("sssiii", $current_expiry, $current_expiry, $current_expiry, $duration_days, $duration_days, $payment_id);
+        $stmt->execute();
+        $stmt->close();
+    }
+
     header('Location: payments.php?approved=1');
     exit;
 }
@@ -43,7 +77,11 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="theme-color" content="#0d0d0d"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black"/>
   <title>FitX Admin — Payments</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>
   <style>
@@ -64,6 +102,7 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
     .side-logo{width:32px;height:32px;border-radius:6px;background:var(--red);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;color:#fff;flex-shrink:0}
     .side-brand-text{font-size:14px;font-weight:700;color:var(--text)}.side-brand-text span{color:var(--red)}
     .side-nav{flex:1;padding:4px 12px;display:flex;flex-direction:column;gap:2px;overflow-y:auto}
+    .side-group-label{font-size:11px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:#888888;padding:0 12px;margin-top:16px;margin-bottom:6px;user-select:none}.side-group-label:first-child{margin-top:4px}
     .side-link{display:flex;align-items:center;gap:9px;padding:9px 12px;border-radius:0 6px 6px 0;font-size:13px;font-weight:500;color:var(--muted);text-decoration:none;border-left:3px solid transparent;transition:all 0.15s;white-space:nowrap}
     .side-link:hover{background:var(--card);color:var(--text)}.side-link.active{background:var(--red-dim);color:var(--red);font-weight:600;border-left-color:var(--red)}
     .side-bottom{border-top:1px solid var(--border);padding:14px;flex-shrink:0}
@@ -121,31 +160,85 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
     .tier-basic{background:var(--border);color:var(--muted)}
     .ref{display:inline-block;font-family:monospace;font-size:11px;background:var(--surface);border:1px solid var(--border2);color:#60a5fa;padding:3px 8px;border-radius:5px}
     .approve-form{display:flex;gap:6px;align-items:center}
-    .approve-form select{background:var(--surface);border:1px solid var(--border2);border-radius:5px;color:var(--text);padding:6px 8px;font-family:var(--font);font-size:12px;outline:none}
-    .approve-form select:focus{border-color:#60a5fa}
+    .pill.duration{background:var(--blue-dim);color:#60a5fa}
     .btn-approve{background:var(--green);color:#fff;border:none;border-radius:5px;padding:6px 12px;font-family:var(--font);font-size:12px;font-weight:700;cursor:pointer}
     .btn-approve:hover{background:#128a3c}
 
-    @media(max-width:1100px){.stats-grid{grid-template-columns:1fr 1fr}}
-    @media(max-width:768px){.sidebar{position:static;width:100%;height:auto;border-right:none;border-bottom:1px solid var(--border)}.main{margin-left:0}.wrapper{padding:20px 16px}.banner-content{padding:0 20px}.banner-right{display:none}}
+    /* ===== RESPONSIVE (iPhone / iPad) ===== */
+    html { -webkit-text-size-adjust: 100%; }
+    .topbar, .backdrop { display: none; }
+    .section-body { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .td-name, .td-email { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
+    .cell-ellip { display: inline-block; vertical-align: top; min-width: 0; max-width: 240px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    @supports (height: 100dvh) { body, .main { min-height: 100dvh; } .sidebar { height: 100dvh; } }
+    @media (max-width: 1100px) { .stats-grid { grid-template-columns: 1fr 1fr !important; } }
+    @media (max-width: 1024px) {
+      .topbar { display: flex !important; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 150; height: calc(var(--nav-h) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); background: var(--surface); border-bottom: 1px solid var(--border); }
+      .nav-toggle { width: 44px; height: 44px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--border2); background: var(--card); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+      .topbar-brand { display: flex; align-items: center; gap: 10px; text-decoration: none; min-width: 0; flex: 1; }
+      .topbar-title { font-size: 14px; font-weight: 700; color: var(--text); white-space: nowrap; }
+      .topbar-title span { color: var(--red); }
+      .topbar-avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--red); color: #fff; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+      .sidebar { position: fixed !important; top: 0 !important; left: 0 !important; width: min(280px, 85vw) !important; height: 100vh !important; z-index: 300 !important; transform: translateX(-100%) !important; visibility: hidden !important; display: block !important; border-right: 1px solid var(--border) !important; border-bottom: none !important; transition: transform .25s ease, visibility 0s linear .25s; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+      .sidebar.open { transform: translateX(0) !important; visibility: visible !important; transition: transform .25s ease, visibility 0s; box-shadow: 8px 0 32px rgba(0,0,0,.55); }
+      .side-nav { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+      .backdrop { display: block !important; position: fixed; inset: 0; z-index: 250; background: rgba(0,0,0,.6); opacity: 0; pointer-events: none; transition: opacity .25s ease; }
+      .backdrop.show { opacity: 1; pointer-events: auto; }
+      body.nav-open { overflow: hidden; }
+      .main { margin-left: 0 !important; }
+      .wrapper { padding: 22px max(16px, env(safe-area-inset-right)) 28px max(16px, env(safe-area-inset-left)) !important; }
+      .banner-content { padding: 0 24px; }
+      .side-link { min-height: 44px; padding: 12px 14px; }
+      .side-logout { padding: 12px; }
+    }
+    @media (max-width: 768px) { .banner-right { display: none; } }
+    @media (max-width: 600px) {
+      :root { --banner-h: 120px; }
+      .stats-grid { grid-template-columns: repeat(2, 1fr) !important; gap: 10px; }
+      .banner-content { padding: 0 18px; }
+      .banner-title { font-size: 22px; }
+      .banner-sub { font-size: 12px; }
+      .scard { padding: 14px; gap: 10px; }
+      .scard-icon { width: 36px; height: 36px; font-size: 17px; }
+      .scard-val { font-size: 22px; }
+      .section-head { padding: 12px 16px; }
+      .section-body { padding: 0 16px 14px; }
+    }
   </style>
 </head>
 <body>
 
+<header class="topbar">
+  <button type="button" class="nav-toggle" id="navToggle" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">&#9776;</button>
+  <a href="admin.php" class="topbar-brand">
+    <div class="side-logo">FX</div>
+    <div class="topbar-title">FitX <span>Admin</span></div>
+  </a>
+  <div class="topbar-avatar"><?= strtoupper(substr($admin_name, 0, 1)) ?></div>
+</header>
+<div class="backdrop" id="navBackdrop"></div>
+
 <!-- SIDEBAR -->
-<aside class="sidebar">
+<aside class="sidebar" id="sidebar">
   <a href="admin.php" class="side-brand">
     <div class="side-logo">FX</div>
     <div class="side-brand-text">FitX <span>Admin</span></div>
   </a>
   <nav class="side-nav">
+    <div class="side-group-label">Main</div>
     <a href="admin.php" class="side-link">⊞ Dashboard</a>
+
+    <div class="side-group-label">Membership &amp; Sales</div>
     <a href="all_members.php" class="side-link">👥 Members</a>
     <a href="payments.php" class="side-link active">💳 Payments</a>
-    <a href="admin_enroll_rfid.php" class="side-link">📶 Enroll RFID</a>
+
+    <div class="side-group-label">Access &amp; Hardware</div>
     <a href="admin_access_codes.php" class="side-link">🔑 Access Codes</a>
+    <a href="admin_enroll_rfid.php" class="side-link">🏷️ Enroll RFID</a>
     <a href="admin_checkin.php" class="side-link">🚪 Check-In Kiosk</a>
-    <a href="analytics.php" class="side-link">📈 Analytics</a>
+
+    <div class="side-group-label">System</div>
+    <a href="analytics.php" class="side-link">📊 Analytics</a>
     <a href="settings.php" class="side-link">⚙️ Settings</a>
   </nav>
   <div class="side-bottom">
@@ -270,7 +363,7 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
               <div class="td-email"><?= htmlspecialchars($row['email']) ?></div>
             </td>
 
-            <td><?= htmlspecialchars($row['description']) ?></td>
+            <td><span class="cell-ellip"><?= htmlspecialchars($row['description']) ?></span></td>
 
             <td style="color:var(--text);font-weight:600;">
               ₱<?= number_format((float)$row['amount'], 0) ?>
@@ -302,16 +395,13 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
               <?php if ($row['status'] === 'paid'): ?>
                 <?= date('M j, Y g:i A', strtotime($row['paid_at'])) ?>
               <?php else: ?>
-                <form method="POST" class="approve-form">
-                  <input type="hidden" name="payment_id" value="<?= $row['payment_id'] ?>">
-                  <select name="duration_days">
-                    <option value="7">1 Week</option>
-                    <option value="30" selected>1 Month</option>
-                    <option value="90">3 Months</option>
-                    <option value="365">1 Year</option>
-                  </select>
-                  <button type="submit" class="btn-approve">Approve</button>
-                </form>
+                <div class="approve-form">
+                  <span class="pill duration" title="Duration is set automatically from the member's purchased plan"><?= htmlspecialchars(payment_plan_label(payment_plan_days($row['description'], (float)$row['amount']))) ?></span>
+                  <form method="POST">
+                    <input type="hidden" name="payment_id" value="<?= (int)$row['payment_id'] ?>">
+                    <button type="submit" class="btn-approve">Approve</button>
+                  </form>
+                </div>
               <?php endif; ?>
             </td>
 
@@ -326,5 +416,21 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
 
 </div><!-- /.main -->
 
+<script>
+(function () {
+  var sb = document.getElementById('sidebar'), bd = document.getElementById('navBackdrop'), btn = document.getElementById('navToggle');
+  if (!sb || !bd || !btn) return;
+  function setOpen(o) {
+    sb.classList.toggle('open', o); bd.classList.toggle('show', o);
+    document.body.classList.toggle('nav-open', o);
+    btn.setAttribute('aria-expanded', o ? 'true' : 'false');
+  }
+  btn.addEventListener('click', function () { setOpen(!sb.classList.contains('open')); });
+  bd.addEventListener('click', function () { setOpen(false); });
+  sb.addEventListener('click', function (e) { if (e.target.closest('a')) setOpen(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setOpen(false); });
+  window.addEventListener('resize', function () { if (window.innerWidth > 1024) setOpen(false); });
+})();
+</script>
 </body>
 </html>

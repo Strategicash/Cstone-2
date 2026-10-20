@@ -23,6 +23,7 @@ $queries = [
     coach_id      INT           DEFAULT NULL,
     specialties   VARCHAR(255)  DEFAULT NULL,
     bio           TEXT          DEFAULT NULL,
+    photo_url     VARCHAR(255)  DEFAULT NULL,
     created_at    TIMESTAMP     DEFAULT CURRENT_TIMESTAMP
 )",
 

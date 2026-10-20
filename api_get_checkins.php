@@ -10,7 +10,15 @@ if (empty($user_id)) {
     exit;
 }
 
-$stmt = $conn->prepare("SELECT id, checked_in_at, method FROM access_logs WHERE user_id = ? ORDER BY checked_in_at DESC LIMIT ?");
+// Only granted visits, newest first. checked_out_at is NULL while the member is still inside.
+$stmt = $conn->prepare("
+    SELECT id, checked_in_at, checked_out_at, method,
+           TIMESTAMPDIFF(MINUTE, checked_in_at, checked_out_at) AS minutes_stayed
+    FROM access_logs
+    WHERE user_id = ? AND access_granted = 1
+    ORDER BY checked_in_at DESC
+    LIMIT ?
+");
 $stmt->bind_param("ii", $user_id, $limit);
 $stmt->execute();
 $result = $stmt->get_result();

@@ -98,6 +98,9 @@ function time_ago($datetime) {
     return date('M j', strtotime($datetime));
 }
 
+// Helper: seconds since a timestamp (used by the live-updating labels)
+function age_secs($datetime) { return max(0, time() - strtotime($datetime)); }
+
 // Helper: minutes inside -> "1h 20m" style
 function duration_label($minutes) {
     $minutes = (int)$minutes;
@@ -109,7 +112,10 @@ function duration_label($minutes) {
 <html lang="en">
 <head>
   <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="theme-color" content="#0d0d0d"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black"/>
   <title>FitX Admin — Dashboard</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>
   <style>
@@ -240,15 +246,67 @@ function duration_label($minutes) {
     .btn-out:hover { background: var(--red-dim); border-color: var(--red); color: #fff; }
     .alert-amber { background: var(--amber-dim); border: 1px solid rgba(217,119,6,0.25); color: #fbbf24; font-size: 13px; padding: 10px 16px; border-radius: 7px; margin-bottom: 20px; font-weight: 500; }
 
-    @media (max-width: 1100px) { .stats-grid { grid-template-columns: 1fr 1fr; } }
-    @media (max-width: 900px)  { .two-col { grid-template-columns: 1fr; } }
-    @media (max-width: 768px)  { .sidebar { position: static; width: 100%; height: auto; border-right: none; border-bottom: 1px solid var(--border); } .main { margin-left: 0; } .wrapper { padding: 20px 16px; } .banner-right { display: none; } .banner-content { padding: 0 20px; } }
+    /* ===== RESPONSIVE (iPhone / iPad) ===== */
+    html { -webkit-text-size-adjust: 100%; }
+    .topbar, .backdrop { display: none; }
+    .section-body { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .td-name, .td-email { overflow-wrap: anywhere; }
+    @supports (height: 100dvh) { body, .main { min-height: 100dvh; } .sidebar { height: 100dvh; } }
+    @media (max-width: 1100px) { .stats-grid { grid-template-columns: 1fr 1fr !important; } }
+    @media (max-width: 900px)  { .two-col { grid-template-columns: 1fr !important; } }
+    @media (max-width: 1024px) {
+      .topbar { display: flex !important; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 150; height: calc(var(--nav-h) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); background: var(--surface); border-bottom: 1px solid var(--border); }
+      .nav-toggle { width: 44px; height: 44px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--border2); background: var(--card); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+      .topbar-brand { display: flex; align-items: center; gap: 10px; text-decoration: none; min-width: 0; flex: 1; }
+      .topbar-title { font-size: 14px; font-weight: 700; color: var(--text); white-space: nowrap; }
+      .topbar-title span { color: var(--red); }
+      .topbar-avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--red); color: #fff; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+      .sidebar { position: fixed !important; top: 0 !important; left: 0 !important; width: min(280px, 85vw) !important; height: 100vh !important; z-index: 300 !important; transform: translateX(-100%) !important; visibility: hidden !important; display: block !important; border-right: 1px solid var(--border) !important; border-bottom: none !important; transition: transform .25s ease, visibility 0s linear .25s; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+      .sidebar.open { transform: translateX(0) !important; visibility: visible !important; transition: transform .25s ease, visibility 0s; box-shadow: 8px 0 32px rgba(0,0,0,.55); }
+      .side-nav { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+      .backdrop { display: block !important; position: fixed; inset: 0; z-index: 250; background: rgba(0,0,0,.6); opacity: 0; pointer-events: none; transition: opacity .25s ease; }
+      .backdrop.show { opacity: 1; pointer-events: auto; }
+      body.nav-open { overflow: hidden; }
+      .main { margin-left: 0 !important; }
+      .wrapper { padding: 22px max(16px, env(safe-area-inset-right)) 28px max(16px, env(safe-area-inset-left)) !important; }
+      .banner-content { padding: 0 24px; }
+      .side-link { min-height: 44px; padding: 12px 14px; }
+      .side-logout { padding: 12px; }
+      .btn-out { min-height: 44px; padding: 8px 16px; font-size: 12px; }
+    }
+    @media (max-width: 768px) { .banner-right { display: none; } }
+    @media (max-width: 600px) {
+      :root { --banner-h: 150px; }
+      .stats-grid { grid-template-columns: repeat(2, 1fr) !important; gap: 10px; }
+      .banner-content { padding: 0 18px; }
+      .banner-title { font-size: 22px; }
+      .banner-sub { font-size: 12px; }
+      .scard { padding: 14px; gap: 10px; }
+      .scard-icon { width: 36px; height: 36px; font-size: 17px; }
+      .scard-val { font-size: 22px; }
+      .section-head { padding: 12px 16px; }
+      .section-body { padding: 0 16px 14px; }
+      .act-row { flex-wrap: wrap; }
+      .act-row form { flex-basis: 100%; }
+      .btn-out { width: 100%; }
+    }
   </style>
 </head>
 <body>
 
+<!-- MOBILE TOP BAR (shown <=1024px; #navToggle opens the sidebar drawer) -->
+<header class="topbar">
+  <button type="button" class="nav-toggle" id="navToggle" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">&#9776;</button>
+  <a href="admin.php" class="topbar-brand">
+    <div class="side-logo">FX</div>
+    <div class="topbar-title">FitX <span>Admin</span></div>
+  </a>
+  <div class="topbar-avatar"><?= strtoupper(substr($admin_name, 0, 1)) ?></div>
+</header>
+<div class="backdrop" id="navBackdrop"></div>
+
 <!-- SIDEBAR -->
-<aside class="sidebar">
+<aside class="sidebar" id="sidebar">
   <a href="admin.php" class="side-brand">
     <div class="side-logo">FX</div>
     <div class="side-brand-text">FitX <span>Admin</span></div>
@@ -309,7 +367,7 @@ function duration_label($minutes) {
   <?php endif; ?>
 
   <!-- Stats -->
-  <div class="stats-grid">
+  <div class="stats-grid" id="live-stats">
     <div class="scard">
       <div class="scard-icon ic-blue">👥</div>
       <div>
@@ -366,7 +424,7 @@ function duration_label($minutes) {
           </div>
           <div class="act-right">
             <div class="act-amount">₱<?= number_format((float)$act['amount'], 0) ?></div>
-            <div class="act-time"><?= time_ago($act['paid_at']) ?></div>
+            <div class="act-time"><span class="ago" data-age="<?= age_secs($act['paid_at']) ?>"><?= time_ago($act['paid_at']) ?></span></div>
           </div>
         </div>
         <?php endforeach; ?>
@@ -375,7 +433,7 @@ function duration_label($minutes) {
     </div>
 
     <!-- Currently Checked In -->
-    <div class="section">
+    <div class="section" id="live-active">
       <div class="section-head">
         <span class="section-title">Currently Checked In</span>
         <a href="admin_checkin.php" style="font-size:11px;color:#60a5fa;text-decoration:none;font-weight:600;">Kiosk →</a>
@@ -392,7 +450,7 @@ function duration_label($minutes) {
             <div class="act-desc">In since <?= date('g:i A', strtotime($ca['checked_in_at'])) ?></div>
           </div>
           <div class="act-right">
-            <div class="act-amount" style="color:#60a5fa"><?= duration_label($ca['minutes_inside']) ?></div>
+            <div class="act-amount" style="color:#60a5fa"><span class="dur" data-min="<?= (int)$ca['minutes_inside'] ?>"><?= duration_label($ca['minutes_inside']) ?></span></div>
             <div class="act-time">inside</div>
           </div>
           <form method="post" onsubmit="return confirm('Check this member out now?');" style="margin:0;">
@@ -430,7 +488,7 @@ function duration_label($minutes) {
           </div>
           <div class="act-right">
             <div class="act-amount" style="color:#a78bfa"><?= duration_label($co['minutes_stayed']) ?></div>
-            <div class="act-time"><?= time_ago($co['checked_out_at']) ?></div>
+            <div class="act-time"><span class="ago" data-age="<?= age_secs($co['checked_out_at']) ?>"><?= time_ago($co['checked_out_at']) ?></span></div>
           </div>
         </div>
         <?php endforeach; ?>
@@ -471,10 +529,12 @@ function duration_label($minutes) {
           <?php else: foreach ($all_members as $m):
             $is_active = $m['expires_at'] && strtotime($m['expires_at']) >= time();
           ?>
-          <tr>
+         <tr>
             <td>
-              <div class="td-name"><?= htmlspecialchars($m['full_name']) ?></div>
-              <div class="td-email"><?= htmlspecialchars($m['email']) ?></div>
+              <div style="min-width:0; overflow:hidden;">
+                <div class="td-name" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><?= htmlspecialchars($m['full_name']) ?></div>
+                <div class="td-email" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><?= htmlspecialchars($m['email']) ?></div>
+              </div>
             </td>
             <td><?= date('M j, Y', strtotime($m['created_at'])) ?></td>
             <td><span class="pill <?= $is_active ? 'active' : 'expired' ?>"><?= $is_active ? 'Active' : 'Expired' ?></span></td>
@@ -486,5 +546,80 @@ function duration_label($minutes) {
   </div>
 
 </div><!-- /.main -->
+
+<script>
+// Keeps the "x min ago" labels and the inside-duration counters live.
+(function () {
+  var t0 = Date.now();
+  function ago(s) {
+    if (s < 60) return 'just now';
+    if (s < 3600) return Math.floor(s / 60) + ' min ago';
+    if (s < 86400) return Math.floor(s / 3600) + ' hr ago';
+    var d = Math.floor(s / 86400);
+    return d + ' day' + (d > 1 ? 's' : '') + ' ago';
+  }
+  function dur(m) { return m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm'; }
+  function base(e) { return (Date.now() - (+e.dataset.t || t0)) / 1000; }
+  function tick() {
+    document.querySelectorAll('.ago').forEach(function (e) {
+      var s = (+e.dataset.age) + base(e);
+      if (s < 604800) e.textContent = ago(s);
+    });
+    document.querySelectorAll('.dur').forEach(function (e) {
+      e.textContent = dur(Math.floor(((+e.dataset.min * 60) + base(e)) / 60));
+    });
+  }
+  window.fitxTick = tick;
+  setInterval(tick, 15000);
+  tick();
+})();
+</script>
+<script>
+(function () {
+  var sb = document.getElementById('sidebar'), bd = document.getElementById('navBackdrop'), btn = document.getElementById('navToggle');
+  if (!sb || !bd || !btn) return;
+  function setOpen(o) {
+    sb.classList.toggle('open', o); bd.classList.toggle('show', o);
+    document.body.classList.toggle('nav-open', o);
+    btn.setAttribute('aria-expanded', o ? 'true' : 'false');
+  }
+  btn.addEventListener('click', function () { setOpen(!sb.classList.contains('open')); });
+  bd.addEventListener('click', function () { setOpen(false); });
+  sb.addEventListener('click', function (e) { if (e.target.closest('a')) setOpen(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setOpen(false); });
+  window.addEventListener('resize', function () { if (window.innerWidth > 1024) setOpen(false); });
+})();
+(function () {
+  var REFRESH_MS = 10000, busy = false;
+  function ids(el) {
+    var l = Array.prototype.map.call(el.querySelectorAll('input[name="user_id"]'), function (i) { return i.value; });
+    return l.join(',') + '|' + (el.querySelector('.section-empty') ? 'empty' : '');
+  }
+  function refresh() {
+    if (busy || document.hidden) return;
+    busy = true;
+    fetch(location.pathname, { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.text() : ''; })
+      .then(function (html) {
+        if (!html) return;
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var nS = doc.getElementById('live-stats'), nA = doc.getElementById('live-active');
+        var cS = document.getElementById('live-stats'), cA = document.getElementById('live-active');
+        if (!nS || !nA || !cS || !cA) return;
+        if (cS.textContent !== nS.textContent) cS.innerHTML = nS.innerHTML;
+        if (ids(cA) !== ids(nA)) {
+          cA.innerHTML = nA.innerHTML;
+          var now = Date.now();
+          cA.querySelectorAll('.dur, .ago').forEach(function (e) { e.dataset.t = now; });
+          if (window.fitxTick) window.fitxTick();
+        }
+      })
+      .catch(function () {})
+      .then(function () { busy = false; });
+  }
+  setInterval(refresh, REFRESH_MS);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
+})();
+</script>
 </body>
 </html>
