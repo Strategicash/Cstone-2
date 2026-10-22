@@ -6,20 +6,26 @@ error_reporting(E_ALL);
 
 session_start();
 
-// Local XAMPP (Windows) vs InfinityFree (Linux): pick the database automatically.
+// 1. Set Philippine Timezone para sa PHP functions
+date_default_timezone_set('Asia/Manila');
+
+// Check kung local ba o live server sa Hostinger
 $__isLocal = (PHP_OS_FAMILY === 'Windows') || (stripos(__DIR__, 'xampp') !== false);
 
 if ($__isLocal) {
     // ---- LOCAL XAMPP ----
     $conn = new mysqli('localhost', 'root', '', 'red iron');
 } else {
-    // ---- INFINITYFREE (unchanged) ----
-    $conn = new mysqli('sql208.infinityfree.com', 'if0_43189471', 'herrickseli03', 'if0_43189471_fitxgym');
+    // ---- HOSTINGER LIVE SERVER ----
+    $conn = new mysqli('localhost', 'u441471371_admin', 'Herrickseli03', 'u441471371_rediron');
 }
 
 if ($conn->connect_error) {
     die("Connection failed: " . $conn->connect_error);
 }
+
+// 2. Set MySQL Timezone to Philippine Time (GMT+8) para sa NOW() at timestamps
+$conn->query("SET time_zone = '+08:00'");
 
 // One-time: message read tracking (for unread notifications)
 $__t = @$conn->query("SHOW TABLES LIKE 'messages'");
