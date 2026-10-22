@@ -1,0 +1,5 @@
+Options -Indexes
+
+<Files "SETUP_NOTES.txt">
+    Require all denied
+</Files>

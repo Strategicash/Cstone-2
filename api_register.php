@@ -7,7 +7,6 @@ $data = json_decode(file_get_contents('php://input'), true);
 $fullName   = $data['full_name'] ?? '';
 $email      = $data['email'] ?? '';
 $password   = $data['password'] ?? '';
-$role       = $data['role'] ?? 'member';
 $accessCode = trim($data['access_code'] ?? '');
 
 if (empty($fullName) || empty($email) || empty($password) || empty($accessCode)) {
@@ -55,8 +54,8 @@ $checkStmt->close();
 $hashedPassword = password_hash($password, PASSWORD_BCRYPT);
 
 // 3. Insert the new user
-$stmt = $conn->prepare("INSERT INTO users (full_name, email, password, role) VALUES (?, ?, ?, ?)");
-$stmt->bind_param("ssss", $fullName, $email, $hashedPassword, $role);
+$stmt = $conn->prepare("INSERT INTO users (full_name, email, password, role, tier) VALUES (?, ?, ?, 'member', 'basic')");
+$stmt->bind_param("sss", $fullName, $email, $hashedPassword);
 
 if ($stmt->execute()) {
     $newUserId = $conn->insert_id;

@@ -1,7 +1,8 @@
 <?php
-require_once 'config.php';
-if (!isset($_SESSION['user_id'])) { header('Location: index.php'); exit; }
-if (($_SESSION['role'] ?? '') !== 'admin') { header('Location: index.php'); exit; }
+require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/guard.php';
+if (!isset($_SESSION['user_id'])) { header('Location: ../index.php'); exit; }
+if (($_SESSION['role'] ?? '') !== 'admin') { header('Location: ../index.php'); exit; }
 $admin_name = $_SESSION['full_name'] ?? 'Admin';
 
 $r=$conn->query("SELECT COUNT(*) c FROM users WHERE role='member'"); $total_members=(int)$r->fetch_assoc()['c']; $r->close();

@@ -3,7 +3,7 @@ require_once 'config.php';
 
 // Redirect if already logged in
 if (isset($_SESSION['user_id'])) {
-    if ($_SESSION['role'] === 'admin')       { header('Location: admin.php');           exit; }
+    if ($_SESSION['role'] === 'admin')       { header('Location: staff/admin.php');      exit; }
     elseif ($_SESSION['role'] === 'coach')   { header('Location: coach_dashboard.php'); exit; }
     else                                     { header('Location: dashboard.php');        exit; }
 }

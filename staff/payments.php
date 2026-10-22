@@ -1,7 +1,8 @@
 <?php
-require_once 'config.php';
-if (!isset($_SESSION['user_id'])) { header('Location: index.php'); exit; }
-if (($_SESSION['role'] ?? '') !== 'admin') { header('Location: index.php'); exit; }
+require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/guard.php';
+if (!isset($_SESSION['user_id'])) { header('Location: ../index.php'); exit; }
+if (($_SESSION['role'] ?? '') !== 'admin') { header('Location: ../index.php'); exit; }
 $admin_name = $_SESSION['full_name'] ?? 'Admin';
 
 function payment_plan_days($description, $amount) {
@@ -806,7 +807,7 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
                 <?php if (!empty($row['proof_file'])):
                   $raw  = $row['proof_file'];
                   $base = (strpos($raw, 'uploads/') === false) ? 'uploads/proofs/' . $raw : $raw;
-                  $path = file_exists($base) ? $base : '../' . $base;
+                  $path = (strpos($base, 'http') === 0) ? $base : '../' . $base;
                 ?>
                   <a href="<?= htmlspecialchars($path) ?>" target="_blank" rel="noopener" class="btn-proof" data-proof-trigger data-proof="<?= htmlspecialchars($path, ENT_QUOTES) ?>">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>

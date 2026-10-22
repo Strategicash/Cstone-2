@@ -11,12 +11,19 @@ $email            = trim($_POST['email'] ?? '');
 $fitness_level    = trim($_POST['fitness_level'] ?? '');
 $password         = trim($_POST['password'] ?? '');
 $confirm_password = trim($_POST['confirm_password'] ?? '');
-$tier             = $_POST['selected_tier'] ?? 'basic';
+$tier             = 'basic';
 $pay_method       = $_POST['payment_method'] ?? '';
+
+unset($_POST['role'], $_POST['is_admin'], $_POST['tier'], $_POST['user_type'], $_POST['selected_tier']);
 
 // ── Validation ────────────────────────────────────────────────────────────────
 if (empty($full_name) || empty($email) || empty($password)) {
     header('Location: register_page.php?error=Please+fill+in+all+fields');
+    exit;
+}
+
+if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+    header('Location: register_page.php?error=Invalid+email+address');
     exit;
 }
 
@@ -57,8 +64,8 @@ $actual_tier = $tier === 'premium'
 
 $ins = $conn->prepare("
     INSERT INTO users
-    (full_name, email, password, fitness_level, tier)
-    VALUES (?, ?, ?, ?, ?)
+    (full_name, email, password, role, fitness_level, tier)
+    VALUES (?, ?, ?, 'member', ?, ?)
 ");
 
 $ins->bind_param(

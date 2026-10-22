@@ -1,7 +1,8 @@
 <?php
-require_once 'config.php';
+require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/guard.php';
 if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'admin') {
-    header('Location: index.php'); exit;
+    header('Location: ../index.php'); exit;
 }
 
 function payment_plan_days($description, $amount) {
@@ -75,13 +76,18 @@ $pending = $conn->query("SELECT p.id, p.description, p.amount, p.reference_numbe
   <?php endif; ?>
 
   <?php while ($p = $pending->fetch_assoc()): ?>
+    <?php
+      $proof = (string)($p['proof_file'] ?? '');
+      $proof_base = (strpos($proof, 'uploads/') === false) ? 'uploads/proofs/' . $proof : $proof;
+      $proof_path = (strpos($proof_base, 'http') === 0) ? $proof_base : '../' . $proof_base;
+    ?>
     <div class="card">
       <strong><?= htmlspecialchars($p['full_name']) ?></strong> (<?= htmlspecialchars($p['email']) ?>)<br>
       <?= htmlspecialchars($p['description']) ?> — ₱<?= number_format($p['amount'], 2) ?><br>
       Reference #: <span class="ref"><?= htmlspecialchars($p['reference_number'] ?? 'none') ?></span><br>
       <?php if ($p['proof_file']): ?>
-        <a href="<?= htmlspecialchars($p['proof_file']) ?>" target="_blank">
-          <img src="<?= htmlspecialchars($p['proof_file']) ?>" alt="Proof">
+        <a href="<?= htmlspecialchars($proof_path) ?>" target="_blank">
+          <img src="<?= htmlspecialchars($proof_path) ?>" alt="Proof">
         </a>
       <?php endif; ?>
 

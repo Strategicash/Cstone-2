@@ -1,9 +1,10 @@
 <?php
-require_once 'config.php';
-if (!isset($_SESSION['user_id'])) { header('Location: index.php'); exit; }
-if ($_SESSION['role'] !== 'admin') { header('Location: index.php'); exit; }
+require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/guard.php';
+if (!isset($_SESSION['user_id'])) { header('Location: ../index.php'); exit; }
+if ($_SESSION['role'] !== 'admin') { header('Location: ../index.php'); exit; }
 
-require_once 'visit_helpers.php';
+require_once __DIR__ . '/../visit_helpers.php';
 auto_close_stale_visits($conn);
 
 $admin_name = $_SESSION['full_name'];

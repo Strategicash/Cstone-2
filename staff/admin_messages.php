@@ -1,7 +1,8 @@
 <?php
-require_once 'config.php';
-if (!isset($_SESSION['user_id'])) { header('Location: index.php'); exit; }
-if (($_SESSION['role'] ?? '') !== 'admin') { header('Location: index.php'); exit; }
+require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/guard.php';
+if (!isset($_SESSION['user_id'])) { header('Location: ../index.php'); exit; }
+if (($_SESSION['role'] ?? '') !== 'admin') { header('Location: ../index.php'); exit; }
 $admin_name = $_SESSION['full_name'] ?? 'Admin';
 
 // Get all coach-client pairs that have messages
@@ -173,9 +174,7 @@ $conn->close();
   <div class="nav-links">
     <a href="admin.php"            class="nav-link">⊞ Dashboard</a>
     <a href="all_members.php"      class="nav-link">👥 Members</a>
-    <a href="coach_assignment.php" class="nav-link">🏆 Coaches</a>
     <a href="payments.php"         class="nav-link">💳 Payments <?php if($pending_payments>0): ?><span class="nav-badge"><?= $pending_payments ?></span><?php endif; ?></a>
-    <a href="staff_coach.php"      class="nav-link">🧑‍🏫 Staff</a>
     <a href="analytics.php"        class="nav-link">📈 Analytics</a>
     <a href="admin_client_activity.php" class="nav-link">📋 Client Activity</a>
     <a href="admin_messages.php"   class="nav-link active">💬 Messages</a>

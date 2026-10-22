@@ -1,7 +1,8 @@
 <?php
-require_once 'config.php';
+require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/guard.php';
 if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'admin') {
-    header('Location: index.php'); exit;
+    header('Location: ../index.php'); exit;
 }
 $admin_name = $_SESSION['full_name'] ?? 'Admin';
 

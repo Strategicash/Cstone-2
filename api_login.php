@@ -28,6 +28,11 @@ if (!password_verify($password, $user['password'])) {
     exit;
 }
 
+if ($user['role'] === 'admin') {
+    echo json_encode(['success' => false, 'message' => 'Invalid email or password']);
+    exit;
+}
+
 unset($user['password']);
 
 

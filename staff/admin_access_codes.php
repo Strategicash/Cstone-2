@@ -1,7 +1,8 @@
 <?php
-require_once 'config.php';
+require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/guard.php';
 if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'admin') {
-    header('Location: index.php'); exit;
+    header('Location: ../index.php'); exit;
 }
 $admin_name = $_SESSION['full_name'] ?? 'Admin';
 
@@ -866,7 +867,7 @@ $codes = $conn->query("SELECT ac.id, ac.code, ac.status, ac.generated_at, ac.use
     if (generateError) generateError.hidden = true;
 
     try {
-      var res = await fetch('api_generate_access_code.php', {
+      var res = await fetch('../api_generate_access_code.php', {
         method: 'POST',
         headers: { 'Accept': 'application/json' },
         credentials: 'same-origin'
