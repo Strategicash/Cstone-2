@@ -75,150 +75,476 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
 $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='paid'"); $revenue_all = (float)$r->fetch_assoc()['t']; $r->close();
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
-  <meta name="theme-color" content="#0d0d0d"/>
+  <meta name="theme-color" content="#F8F9FA"/>
   <meta name="apple-mobile-web-app-capable" content="yes"/>
-  <meta name="apple-mobile-web-app-status-bar-style" content="black"/>
-  <title>FitX Admin — Payments</title>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="default"/>
+  <title>FitX Admin &mdash; Payments</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
   <style>
-    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-    :root{
-      --bg:#0d0d0d;--surface:#141414;--card:#1a1a1a;--border:#252525;--border2:#303030;
-      --text:#f0f0f0;--sub:#666;--muted:#999;
-      --red:#dc2626;--red-dim:rgba(220,38,38,0.12);
-      --green:#16a34a;--green-dim:rgba(22,163,74,0.12);
-      --blue:#2563eb;--blue-dim:rgba(37,99,235,0.12);
-      --amber:#d97706;--amber-dim:rgba(217,119,6,0.12);
-      --font:'Inter',sans-serif;--nav-h:56px;--banner-h:140px
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --bg: #F8F9FA;
+      --surface: #FFFFFF;
+      --card: #FFFFFF;
+      --panel: #F8FAFC;
+      --border: #E2E8F0;
+      --border2: #CBD5E1;
+      --text: #0F172A;
+      --sub: #64748B;
+      --muted: #475569;
+      --accent: #FF5722;
+      --accent-hover: #E64A19;
+      --accent-soft: rgba(255, 87, 34, 0.10);
+      --accent-border: rgba(255, 87, 34, 0.28);
+      --green: #16A34A;
+      --green-soft: rgba(22, 163, 74, 0.10);
+      --blue: #2563EB;
+      --blue-soft: rgba(37, 99, 235, 0.10);
+      --red: #DC2626;
+      --red-soft: rgba(220, 38, 38, 0.09);
+      --amber: #D97706;
+      --amber-soft: rgba(217, 119, 6, 0.12);
+      --violet: #7C3AED;
+      --violet-soft: rgba(124, 58, 237, 0.10);
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 10px 30px rgba(15, 23, 42, 0.08);
+      --sidebar-w: 244px;
+      --top-h: 56px;
+      color-scheme: light;
     }
-    body{font-family:var(--font);background:var(--bg);color:var(--text);min-height:100vh}
 
-    .sidebar{position:fixed;top:0;left:0;width:240px;height:100vh;background:var(--surface);border-right:1px solid var(--border);z-index:200;display:flex;flex-direction:column}
-    .side-brand{display:flex;align-items:center;gap:10px;text-decoration:none;padding:18px 18px 14px;flex-shrink:0}
-    .side-logo{width:32px;height:32px;border-radius:6px;background:var(--red);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;color:#fff;flex-shrink:0}
-    .side-brand-text{font-size:14px;font-weight:700;color:var(--text)}.side-brand-text span{color:var(--red)}
-    .side-nav{flex:1;padding:4px 12px;display:flex;flex-direction:column;gap:2px;overflow-y:auto}
-    .side-group-label{font-size:11px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:#888888;padding:0 12px;margin-top:16px;margin-bottom:6px;user-select:none}.side-group-label:first-child{margin-top:4px}
-    .side-link{display:flex;align-items:center;gap:9px;padding:9px 12px;border-radius:0 6px 6px 0;font-size:13px;font-weight:500;color:var(--muted);text-decoration:none;border-left:3px solid transparent;transition:all 0.15s;white-space:nowrap}
-    .side-link:hover{background:var(--card);color:var(--text)}.side-link.active{background:var(--red-dim);color:var(--red);font-weight:600;border-left-color:var(--red)}
-    .side-bottom{border-top:1px solid var(--border);padding:14px;flex-shrink:0}
-    .side-chip{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--border2);border-radius:20px;padding:4px 12px 4px 5px;margin-bottom:8px;min-width:0}
-    .side-avatar{width:24px;height:24px;border-radius:50%;background:var(--red);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
-    .side-name{font-size:12px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .side-logout{display:block;text-align:center;font-size:12px;color:var(--sub);text-decoration:none;padding:6px 9px;border-radius:5px;border:1px solid var(--border);transition:all 0.15s}
-    .side-logout:hover{color:var(--text);border-color:var(--border2)}
-    .main{margin-left:240px;min-height:100vh}
+    html[data-theme="dark"] {
+      --bg: #313338;
+      --surface: #2B2D31;
+      --card: #2B2D31;
+      --panel: #313338;
+      --border: #1E1F22;
+      --border2: #3F4147;
+      --text: #F2F3F5;
+      --sub: #949BA4;
+      --muted: #B5BAC1;
+      --accent: #FF5722;
+      --accent-hover: #FF7043;
+      --accent-soft: rgba(255, 87, 34, 0.14);
+      --accent-border: rgba(255, 87, 34, 0.40);
+      --green: #23A55A;
+      --green-soft: rgba(35, 165, 90, 0.14);
+      --blue: #60A5FA;
+      --blue-soft: rgba(96, 165, 250, 0.14);
+      --red: #F23F43;
+      --red-soft: rgba(242, 63, 67, 0.14);
+      --amber: #F0B232;
+      --amber-soft: rgba(240, 178, 50, 0.14);
+      --violet: #A78BFA;
+      --violet-soft: rgba(167, 139, 250, 0.14);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.18);
+      --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.28);
+      color-scheme: dark;
+    }
 
-    .banner{position:relative;height:var(--banner-h);overflow:hidden;border-bottom:1px solid var(--border)}
-    .banner-fallback{position:absolute;inset:0;background:repeating-linear-gradient(90deg,rgba(220,38,38,0.05) 0,rgba(220,38,38,0.05) 1px,transparent 1px,transparent 64px),repeating-linear-gradient(0deg,rgba(220,38,38,0.05) 0,rgba(220,38,38,0.05) 1px,transparent 1px,transparent 64px),linear-gradient(135deg,#130303 0%,#1c0505 50%,#0d0d0d 100%)}
-    .banner-overlay{position:absolute;inset:0;background:linear-gradient(to right,rgba(13,13,13,0.88) 0%,rgba(13,13,13,0.5) 55%,rgba(13,13,13,0.15) 100%)}
-    .banner-content{position:absolute;inset:0;display:flex;align-items:center;justify-content:space-between;padding:0 40px}
-    .banner-eyebrow{font-size:10px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:var(--red);margin-bottom:6px}
-    .banner-title{font-size:22px;font-weight:700;letter-spacing:-0.5px}
-    .banner-sub{font-size:13px;color:var(--muted);margin-top:5px}
-    .banner-right{text-align:right}.banner-stat-val{font-size:22px;font-weight:700;line-height:1}
-    .banner-stat-lbl{font-size:11px;color:var(--sub);margin-top:3px}
-
-    .wrapper{max-width:1400px;margin:0 auto;padding:24px 32px}
-
-    .info-bar{background:var(--blue-dim);border:1px solid rgba(37,99,235,0.25);border-radius:8px;padding:12px 16px;margin-bottom:20px;font-size:12px;color:#93c5fd;display:flex;align-items:center;gap:10px}
-    .info-bar strong{color:#60a5fa}
-
-    .stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px}
-    .scard{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:18px 20px;display:flex;align-items:center;gap:14px}
-    .scard-icon{width:44px;height:44px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0}
-    .ic-blue{background:var(--blue-dim)}.ic-green{background:var(--green-dim)}.ic-amber{background:var(--amber-dim)}.ic-red{background:var(--red-dim)}
-    .scard-val{font-size:26px;font-weight:700;letter-spacing:-0.5px;line-height:1}
-    .scard-lbl{font-size:12px;color:var(--sub);margin-top:3px;font-weight:500}
-    .scard-note{font-size:11px;color:var(--muted);margin-top:2px}
-
-    .section{background:var(--card);border:1px solid var(--border);border-radius:8px;overflow:hidden;margin-bottom:14px}
-    .section-head{padding:13px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;background:rgba(255,255,255,0.018)}
-    .section-title{font-size:13px;font-weight:700}
-    .section-body{padding:0 20px 16px}
-    .section-empty{padding:28px 20px;text-align:center;font-size:13px;color:var(--sub)}
-    .filter-bar{display:flex;gap:6px;align-items:center}
-    .filter-link{font-size:12px;padding:5px 11px;border-radius:6px;border:1px solid var(--border);color:var(--muted);text-decoration:none;transition:all 0.15s}
-    .filter-link:hover{color:var(--text);border-color:var(--border2)}.filter-link.on{background:var(--blue-dim);border-color:#60a5fa;color:#60a5fa;font-weight:600}
-
-    .pill{display:inline-block;font-size:10px;font-weight:700;padding:3px 8px;border-radius:4px}
-    .pill.paid{background:var(--green-dim);color:#4ade80}
-    .pill.pending{background:var(--amber-dim);color:#fbbf24}
-    table{width:100%;border-collapse:collapse}
-    thead th{text-align:left;padding:12px 0 10px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--sub);border-bottom:1px solid var(--border)}
-    tbody td{padding:11px 0;font-size:13px;border-bottom:1px solid var(--border);color:var(--muted);vertical-align:middle}
-    tbody tr:last-child td{border-bottom:none}
-    .td-name{font-weight:600;color:var(--text)}.td-email{font-size:11px;color:var(--sub);margin-top:1px}
-    .btn-proof{display:inline-block;background:var(--blue-dim);color:#60a5fa;border:1px solid rgba(96,165,250,0.3);border-radius:5px;padding:5px 10px;font-size:11px;font-weight:600;text-decoration:none;transition:all 0.15s}
-    .btn-proof:hover{background:rgba(37,99,235,0.2)}
-    .tier-badge{display:inline-block;font-size:10px;font-weight:700;padding:2px 7px;border-radius:4px}
-    .tier-premium{background:var(--amber-dim);color:#fbbf24}
-    .tier-basic{background:var(--border);color:var(--muted)}
-    .ref{display:inline-block;font-family:monospace;font-size:11px;background:var(--surface);border:1px solid var(--border2);color:#60a5fa;padding:3px 8px;border-radius:5px}
-    .approve-form{display:flex;gap:6px;align-items:center}
-    .pill.duration{background:var(--blue-dim);color:#60a5fa}
-    .btn-approve{background:var(--green);color:#fff;border:none;border-radius:5px;padding:6px 12px;font-family:var(--font);font-size:12px;font-weight:700;cursor:pointer}
-    .btn-approve:hover{background:#128a3c}
-
-    /* ===== RESPONSIVE (iPhone / iPad) ===== */
+    [hidden] { display: none !important; }
     html { -webkit-text-size-adjust: 100%; }
-    .topbar, .backdrop { display: none; }
-    .section-body { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-    .td-name, .td-email { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
-    .cell-ellip { display: inline-block; vertical-align: top; min-width: 0; max-width: 240px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    @supports (height: 100dvh) { body, .main { min-height: 100dvh; } .sidebar { height: 100dvh; } }
-    @media (max-width: 1100px) { .stats-grid { grid-template-columns: 1fr 1fr !important; } }
-    @media (max-width: 1024px) {
-      .topbar { display: flex !important; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 150; height: calc(var(--nav-h) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); background: var(--surface); border-bottom: 1px solid var(--border); }
-      .nav-toggle { width: 44px; height: 44px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--border2); background: var(--card); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-      .topbar-brand { display: flex; align-items: center; gap: 10px; text-decoration: none; min-width: 0; flex: 1; }
-      .topbar-title { font-size: 14px; font-weight: 700; color: var(--text); white-space: nowrap; }
-      .topbar-title span { color: var(--red); }
-      .topbar-avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--red); color: #fff; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-      .sidebar { position: fixed !important; top: 0 !important; left: 0 !important; width: min(280px, 85vw) !important; height: 100vh !important; z-index: 300 !important; transform: translateX(-100%) !important; visibility: hidden !important; display: block !important; border-right: 1px solid var(--border) !important; border-bottom: none !important; transition: transform .25s ease, visibility 0s linear .25s; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
-      .sidebar.open { transform: translateX(0) !important; visibility: visible !important; transition: transform .25s ease, visibility 0s; box-shadow: 8px 0 32px rgba(0,0,0,.55); }
-      .side-nav { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
-      .backdrop { display: block !important; position: fixed; inset: 0; z-index: 250; background: rgba(0,0,0,.6); opacity: 0; pointer-events: none; transition: opacity .25s ease; }
-      .backdrop.show { opacity: 1; pointer-events: auto; }
-      body.nav-open { overflow: hidden; }
-      .main { margin-left: 0 !important; }
-      .wrapper { padding: 22px max(16px, env(safe-area-inset-right)) 28px max(16px, env(safe-area-inset-left)) !important; }
-      .banner-content { padding: 0 24px; }
-      .side-link { min-height: 44px; padding: 12px 14px; }
-      .side-logout { padding: 12px; }
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 0.2s ease, color 0.2s ease;
     }
-    @media (max-width: 768px) { .banner-right { display: none; } }
+    @supports (min-height: 100dvh) { body { min-height: 100dvh; } }
+    body.modal-open, body.nav-open { overflow: hidden; }
+
+    .sidebar {
+      position: fixed; top: 0; left: 0; bottom: 0; width: var(--sidebar-w);
+      background: var(--surface); border-right: 1px solid var(--border);
+      z-index: 300; display: flex; flex-direction: column;
+      transform: translateX(-100%);
+      transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.2s ease;
+      will-change: transform;
+    }
+    @media (min-width: 1025px) {
+      body:not(.nav-collapsed) .sidebar { transform: translateX(0); box-shadow: var(--shadow-sm); }
+    }
+    .side-brand { display: flex; align-items: center; gap: 9px; text-decoration: none; padding: 15px 16px 12px; flex-shrink: 0; }
+    .side-logo, .topbar-logo { width: 30px; height: 30px; border-radius: 8px; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; letter-spacing: 0.2px; flex-shrink: 0; }
+    .side-brand-text { font-size: 14px; font-weight: 800; letter-spacing: -0.2px; color: var(--text); }
+    .side-brand-text span { color: var(--accent); }
+    .side-nav { flex: 1; padding: 2px 10px 10px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+    .side-group-label { font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--sub); padding: 0 10px; margin-top: 14px; margin-bottom: 5px; user-select: none; }
+    .side-group-label:first-child { margin-top: 4px; }
+    .side-link { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 7px; font-size: 12.5px; font-weight: 500; color: var(--muted); text-decoration: none; transition: background 0.15s, color 0.15s, box-shadow 0.15s; white-space: nowrap; }
+    .side-link:hover { background: var(--accent-soft); color: var(--text); }
+    .side-link.active { background: var(--accent); color: #fff; font-weight: 600; box-shadow: 0 5px 14px rgba(255, 87, 34, 0.25); }
+    .side-ico { width: 18px; flex-shrink: 0; text-align: center; font-size: 14px; line-height: 1; }
+    .side-bottom { border-top: 1px solid var(--border); padding: 11px 12px; flex-shrink: 0; }
+    .side-chip { display: flex; align-items: center; gap: 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 18px; padding: 4px 10px 4px 5px; margin-bottom: 7px; min-width: 0; }
+    .side-avatar, .topbar-avatar { width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .side-name { font-size: 11.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .side-logout { display: block; text-align: center; font-size: 11.5px; color: var(--sub); text-decoration: none; padding: 6px 9px; border-radius: 6px; border: 1px solid var(--border); transition: color 0.15s, border-color 0.15s, background 0.15s; }
+    .side-logout:hover { color: var(--red); border-color: var(--red); background: var(--red-soft); }
+    .side-nav::-webkit-scrollbar { width: 5px; }
+    .side-nav::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+
+    .main { margin-left: 0; min-height: 100vh; display: flex; flex-direction: column; transition: margin-left 0.28s cubic-bezier(0.4, 0, 0.2, 1); }
+    @media (min-width: 1025px) { body:not(.nav-collapsed) .main { margin-left: var(--sidebar-w); } }
+    @supports (min-height: 100dvh) { .main { min-height: 100dvh; } }
+
+    .topbar { position: sticky; top: 0; z-index: 150; display: flex; align-items: center; gap: 10px; height: calc(var(--top-h) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); background: var(--surface); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+    .nav-toggle { width: 36px; height: 36px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 18px; line-height: 1; cursor: pointer; transition: border-color 0.15s, color 0.15s, background 0.15s; -webkit-tap-highlight-color: transparent; }
+    .nav-toggle:hover { border-color: var(--accent-border); color: var(--accent); background: var(--accent-soft); }
+    .nav-toggle:focus-visible, .theme-switch:focus-visible, .side-link:focus-visible, .side-logout:focus-visible, .btn-filter:focus-visible, .btn-reset:focus-visible, .btn-ghost:focus-visible, .tab:focus-visible, .btn-verify:focus-visible, .btn-receipt:focus-visible, .btn-proof:focus-visible, .modal-close:focus-visible, .btn-primary:focus-visible, .btn-secondary:focus-visible, .btn-cancel:focus-visible, .filter-select:focus-visible, .search-input:focus-visible, .date-field input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .topbar-brand { display: flex; align-items: center; gap: 9px; text-decoration: none; min-width: 0; }
+    .topbar-brand-text { font-size: 13.5px; font-weight: 800; letter-spacing: -0.2px; color: var(--text); white-space: nowrap; }
+    .topbar-brand-text span { color: var(--accent); }
+    .topbar-spacer { flex: 1; }
+    .topbar-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+    .topbar-avatar { width: 30px; height: 30px; font-size: 12px; }
+
+    .theme-switch { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); cursor: pointer; font-family: var(--font); -webkit-tap-highlight-color: transparent; transition: border-color 0.15s, background 0.2s; }
+    .theme-switch:hover { border-color: var(--accent-border); }
+    .theme-icon { font-size: 12px; line-height: 1; color: var(--sub); transition: color 0.2s, opacity 0.2s; }
+    html:not([data-theme="dark"]) .theme-icon.sun { color: #F59E0B; }
+    html[data-theme="dark"] .theme-icon.moon { color: var(--text); }
+    .theme-track { position: relative; width: 34px; height: 18px; border-radius: 999px; background: var(--border2); transition: background 0.2s; flex-shrink: 0; }
+    .theme-knob { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1); }
+    html[data-theme="dark"] .theme-track { background: var(--accent); }
+    html[data-theme="dark"] .theme-knob { transform: translateX(16px); }
+
+    .backdrop { position: fixed; inset: 0; z-index: 250; background: rgba(15, 23, 42, 0.45); opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
+    @media (min-width: 1025px) { .backdrop { display: none; } }
+
+    .page-header { background: var(--surface); border-bottom: 1px solid var(--border); }
+    .page-header-inner { max-width: 1360px; margin: 0 auto; padding: 17px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .page-header-copy { min-width: 0; }
+    .banner-eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 9.5px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; color: var(--accent); margin-bottom: 3px; }
+    .banner-eyebrow::before { content: ""; width: 12px; height: 2px; border-radius: 2px; background: var(--accent); }
+    .banner-title { font-size: 23px; font-weight: 800; letter-spacing: -0.5px; line-height: 1.15; color: var(--text); }
+    .banner-sub { font-size: 12px; color: var(--sub); margin-top: 3px; }
+    .banner-sub strong { color: var(--muted); font-weight: 600; }
+    .banner-right { flex-shrink: 0; }
+    .revenue-chip { min-width: 168px; padding: 8px 13px; text-align: right; background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: 9px; }
+    .banner-rev-val { font-size: 21px; font-weight: 800; letter-spacing: -0.45px; line-height: 1.1; color: var(--accent); }
+    .banner-rev-lbl { font-size: 9px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--sub); margin-top: 2px; }
+
+    .wrapper { width: 100%; max-width: 1360px; margin: 0 auto; padding: 18px 24px 26px; flex: 1; }
+
+    .alert-green { display: flex; align-items: center; gap: 9px; background: var(--green-soft); border: 1px solid var(--green); color: var(--green); font-size: 12px; padding: 10px 13px; border-radius: 8px; margin-bottom: 14px; font-weight: 600; }
+    .alert-green svg { width: 16px; height: 16px; flex-shrink: 0; }
+    .notice { display: flex; align-items: flex-start; gap: 9px; background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: 9px; padding: 10px 13px; margin-bottom: 14px; font-size: 11.5px; line-height: 1.55; color: var(--muted); }
+    .notice svg { width: 15px; height: 15px; flex-shrink: 0; margin-top: 1px; color: var(--accent); }
+    .notice strong { color: var(--text); font-weight: 700; }
+
+    .stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .scard { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; display: flex; align-items: center; gap: 12px; min-width: 0; box-shadow: var(--shadow-sm); transition: border-color 0.15s, background 0.2s, transform 0.15s; }
+    .scard:hover { border-color: var(--border2); }
+    .scard-icon { width: 40px; height: 40px; border-radius: 9px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .scard-icon svg { width: 19px; height: 19px; }
+    .scard-icon.ic-orange { background: var(--accent-soft); color: var(--accent); }
+    .scard-icon.ic-amber { background: var(--amber-soft); color: var(--amber); }
+    .scard-icon.ic-green { background: var(--green-soft); color: var(--green); }
+    .scard-icon.ic-blue { background: var(--blue-soft); color: var(--blue); }
+    .scard-copy { min-width: 0; }
+    .scard-val { font-size: 23px; font-weight: 800; letter-spacing: -0.6px; line-height: 1.05; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .scard-val.money { color: var(--accent); font-size: 22px; }
+    .scard-val.pending { color: var(--amber); }
+    .scard-val.paid { color: var(--green); }
+    .scard-lbl { font-size: 11.5px; color: var(--muted); margin-top: 2px; font-weight: 600; }
+    .scard-note { font-size: 10px; color: var(--sub); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .section { background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; min-width: 0; box-shadow: var(--shadow-sm); }
+    .section-head { padding: 11px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; background: var(--panel); }
+    .head-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .section-title { font-size: 12.5px; font-weight: 700; letter-spacing: 0.1px; }
+    .section-meta { display: inline-flex; align-items: center; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); font-size: 9.5px; font-weight: 600; color: var(--sub); white-space: nowrap; }
+    .head-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .btn-ghost { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); color: var(--muted); font-family: var(--font); font-size: 10.5px; font-weight: 700; cursor: pointer; transition: color 0.15s, border-color 0.15s, background 0.15s; }
+    .btn-ghost svg { width: 13px; height: 13px; }
+    .btn-ghost:hover { color: var(--accent); border-color: var(--accent-border); background: var(--accent-soft); }
+
+    .tabs { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; overflow-x: auto; padding: 10px 16px; border-bottom: 1px solid var(--border); scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+    .tabs::-webkit-scrollbar { display: none; }
+    .tab { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 7px; font-size: 11px; font-weight: 600; color: var(--muted); text-decoration: none; border: 1px solid var(--border); background: var(--card); transition: background 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s; }
+    .tab:hover { color: var(--text); border-color: var(--border2); background: var(--panel); }
+    .tab.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; box-shadow: 0 4px 12px rgba(255, 87, 34, 0.18); }
+    .tab-n { min-width: 20px; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); color: var(--sub); font-size: 9.5px; font-weight: 700; line-height: 16px; text-align: center; }
+    .tab.on .tab-n { background: rgba(255, 255, 255, 0.18); border-color: transparent; color: #fff; }
+
+    .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--card); }
+    .search-field { position: relative; display: flex; align-items: center; min-width: 190px; flex: 1 1 260px; max-width: 340px; }
+    .search-field svg { position: absolute; left: 10px; width: 14px; height: 14px; color: var(--sub); pointer-events: none; }
+    .search-input { width: 100%; height: 34px; padding: 0 11px 0 31px; background: var(--card); border: 1px solid var(--border); border-radius: 7px; color: var(--text); font-family: var(--font); font-size: 11.5px; outline: none; transition: border-color 0.15s, box-shadow 0.15s; }
+    .search-input::placeholder { color: var(--sub); }
+    .search-input:focus { border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .search-input::-webkit-search-cancel-button { cursor: pointer; }
+    .select-wrap { position: relative; display: inline-flex; align-items: center; flex: 0 1 auto; }
+    .select-wrap::after { content: ""; position: absolute; right: 11px; top: 50%; width: 6px; height: 6px; border-right: 1.5px solid var(--sub); border-bottom: 1.5px solid var(--sub); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+    .filter-select { appearance: none; -webkit-appearance: none; height: 34px; min-width: 152px; padding: 0 28px 0 10px; background: var(--card); border: 1px solid var(--border); border-radius: 7px; color: var(--text); font-family: var(--font); font-size: 11.5px; font-weight: 600; cursor: pointer; outline: none; transition: border-color 0.15s, box-shadow 0.15s; }
+    .filter-select:focus { border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .date-range { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .date-field { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 9px; background: var(--card); border: 1px solid var(--border); border-radius: 7px; color: var(--sub); font-size: 10px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; min-width: 0; transition: border-color 0.15s, box-shadow 0.15s; }
+    .date-field:focus-within { border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .date-field input[type="date"] { width: 118px; min-width: 0; border: 0; background: transparent; color: var(--text); font-family: var(--font); font-size: 10.5px; font-weight: 600; outline: none; cursor: pointer; }
+    .date-field input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0.55; cursor: pointer; }
+    html[data-theme="dark"] .date-field input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); opacity: 0.6; }
+    .btn-filter { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 34px; padding: 0 14px; background: var(--accent); border: 1px solid var(--accent); border-radius: 7px; color: #fff; font-family: var(--font); font-size: 11.5px; font-weight: 700; cursor: pointer; transition: background 0.15s, border-color 0.15s, box-shadow 0.15s; }
+    .btn-filter:hover { background: var(--accent-hover); border-color: var(--accent-hover); box-shadow: 0 4px 12px rgba(255, 87, 34, 0.22); }
+    .btn-reset { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 12px; background: transparent; border: 1px solid var(--border); border-radius: 7px; color: var(--sub); font-family: var(--font); font-size: 11.5px; font-weight: 600; cursor: pointer; transition: color 0.15s, border-color 0.15s, background 0.15s; }
+    .btn-reset:hover { color: var(--text); border-color: var(--border2); background: var(--panel); }
+
+    .section-body { min-width: 0; padding: 0 16px; }
+    .table-wrap { overflow-x: auto; padding: 4px 0; -webkit-overflow-scrolling: touch; }
+    .payments-table { width: 100%; min-width: 1080px; border-collapse: collapse; }
+    .payments-table thead th { padding: 9px 8px; text-align: left; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--sub); border-bottom: 1px solid var(--border); white-space: nowrap; }
+    .payments-table thead th:first-child { padding-left: 2px; }
+    .payments-table thead th.th-actions { text-align: right; padding-right: 2px; }
+    .payments-table tbody td { padding: 10px 8px; font-size: 11.5px; color: var(--muted); border-bottom: 1px solid var(--border); vertical-align: middle; }
+    .payments-table tbody td:first-child { padding-left: 2px; }
+    .payments-table tbody td.col-actions { padding-right: 2px; text-align: right; }
+    .payment-row:last-child td { border-bottom: none; }
+    .payment-row:hover td { background: var(--panel); }
+    .txn-id { display: inline-block; font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em; color: var(--text); white-space: nowrap; }
+    .member-cell { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .member-copy { min-width: 0; overflow: hidden; }
+    .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; flex-shrink: 0; }
+    .td-name { font-weight: 600; font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .td-email { font-size: 10.5px; color: var(--sub); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .td-plan { max-width: 190px; font-size: 11.5px; font-weight: 500; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .duration-pill { display: inline-block; margin-top: 3px; padding: 2px 6px; border-radius: 4px; background: var(--blue-soft); color: var(--blue); font-size: 9px; font-weight: 700; white-space: nowrap; }
+    .amount { font-size: 12.5px; font-weight: 800; color: var(--accent); white-space: nowrap; letter-spacing: -0.15px; }
+    .ref { display: inline-block; font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; font-size: 10.5px; background: var(--panel); border: 1px solid var(--border); color: var(--muted); padding: 3px 7px; border-radius: 5px; white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+    .btn-proof { display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 4px 8px; background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); border-radius: 6px; font-family: var(--font); font-size: 10px; font-weight: 700; text-decoration: none; white-space: nowrap; cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+    .btn-proof svg { width: 11px; height: 11px; }
+    .btn-proof:hover { background: rgba(255, 87, 34, 0.18); border-color: var(--accent); }
+    .no-proof { font-size: 10px; color: var(--sub); white-space: nowrap; }
+    .pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border-radius: 5px; font-size: 9.5px; font-weight: 700; line-height: 1.4; white-space: nowrap; }
+    .pill-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+    .pill.paid { background: var(--green-soft); color: var(--green); }
+    .pill.pending { background: var(--amber-soft); color: var(--amber); }
+    .pill.failed { background: var(--red-soft); color: var(--red); }
+    .pill.refunded { background: var(--violet-soft); color: var(--violet); }
+    .date-main { font-size: 11px; font-weight: 600; color: var(--text); white-space: nowrap; }
+    .date-main.is-muted { color: var(--sub); font-weight: 500; }
+    .date-sub { font-size: 9.5px; color: var(--sub); margin-top: 1px; white-space: nowrap; }
+    .actions-cell { display: flex; align-items: center; justify-content: flex-end; }
+    .approve-form { margin: 0; display: inline-flex; }
+    .btn-verify { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 30px; padding: 5px 11px; background: var(--accent); border: 1px solid var(--accent); border-radius: 6px; color: #fff; font-family: var(--font); font-size: 10.5px; font-weight: 700; cursor: pointer; white-space: nowrap; transition: background 0.15s, border-color 0.15s, box-shadow 0.15s; }
+    .btn-verify svg { width: 12px; height: 12px; }
+    .btn-verify:hover { background: var(--accent-hover); border-color: var(--accent-hover); box-shadow: 0 4px 12px rgba(255, 87, 34, 0.22); }
+    .btn-receipt { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 30px; padding: 5px 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; color: var(--muted); font-family: var(--font); font-size: 10.5px; font-weight: 700; cursor: pointer; white-space: nowrap; transition: color 0.15s, border-color 0.15s, background 0.15s; }
+    .btn-receipt svg { width: 12px; height: 12px; }
+    .btn-receipt:hover { color: var(--accent); border-color: var(--accent-border); background: var(--accent-soft); }
+    .payments-empty { padding: 28px 12px; text-align: center; font-size: 12px; color: var(--sub); }
+    .empty-row td, .no-results-row td { border-bottom: none; }
+
+    .table-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 16px; border-top: 1px solid var(--border); background: var(--panel); color: var(--sub); font-size: 10px; font-weight: 500; }
+    .table-foot strong { color: var(--text); font-weight: 700; }
+
+    .overlay { display: none; position: fixed; inset: 0; z-index: 500; padding: 20px; background: rgba(15, 23, 42, 0.48); align-items: center; justify-content: center; backdrop-filter: blur(4px); }
+    .overlay.open { display: flex; animation: fadeIn 0.18s ease; }
+    .modal { position: relative; width: 400px; max-width: 100%; max-height: calc(100dvh - 32px); overflow-y: auto; padding: 22px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-md); animation: modalIn 0.2s ease; }
+    .modal-sm { width: 420px; }
+    .modal-wide { width: 760px; }
+    .modal-tag { display: inline-flex; align-items: center; gap: 5px; font-size: 9px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: var(--accent); margin-bottom: 6px; }
+    .modal-tag::before { content: ""; width: 10px; height: 2px; border-radius: 2px; background: var(--accent); }
+    .modal-title { font-size: 16px; font-weight: 700; color: var(--text); margin-bottom: 4px; padding-right: 32px; }
+    .modal .sub { font-size: 11.5px; line-height: 1.55; color: var(--sub); margin-bottom: 14px; }
+    .modal .sub strong { color: var(--text); font-weight: 600; }
+    .modal-close { position: absolute; top: 12px; right: 12px; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); color: var(--sub); font-family: var(--font); font-size: 16px; line-height: 1; cursor: pointer; transition: color 0.15s, border-color 0.15s; }
+    .modal-close:hover { color: var(--text); border-color: var(--border2); }
+    .summary-box { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; background: var(--panel); }
+    .summary-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 9px 12px; border-bottom: 1px solid var(--border); font-size: 11.5px; }
+    .summary-row:last-child { border-bottom: none; }
+    .summary-row span { color: var(--sub); font-weight: 600; flex-shrink: 0; }
+    .summary-row strong { color: var(--text); text-align: right; min-width: 0; overflow-wrap: anywhere; }
+    .summary-row strong.is-amount { color: var(--accent); font-size: 13px; }
+    .modal-btns { display: flex; gap: 8px; margin-top: 16px; }
+    .btn-primary { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 14px; background: var(--accent); border: 1px solid var(--accent); border-radius: 7px; color: #fff; font-family: var(--font); font-size: 12px; font-weight: 700; cursor: pointer; transition: background 0.15s, border-color 0.15s, box-shadow 0.15s; }
+    .btn-primary svg, .btn-secondary svg { width: 14px; height: 14px; flex-shrink: 0; }
+    .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); box-shadow: 0 4px 12px rgba(255, 87, 34, 0.22); }
+    .btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 14px; background: var(--panel); border: 1px solid var(--border2); border-radius: 7px; color: var(--muted); font-family: var(--font); font-size: 12px; font-weight: 600; text-decoration: none; cursor: pointer; transition: color 0.15s, border-color 0.15s, background 0.15s; }
+    .btn-secondary:hover { color: var(--text); border-color: var(--accent-border); background: var(--accent-soft); }
+    .btn-cancel { padding: 9px 15px; background: transparent; border: 1px solid var(--border2); border-radius: 7px; color: var(--muted); font-family: var(--font); font-size: 12px; font-weight: 600; cursor: pointer; transition: color 0.15s, background 0.15s; }
+    .btn-cancel:hover { color: var(--text); background: var(--panel); }
+
+    .proof-frame { display: flex; align-items: center; justify-content: center; min-height: 200px; max-height: 58vh; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 10px; }
+    .proof-frame img { display: block; max-width: 100%; max-height: 54vh; border-radius: 6px; }
+    .proof-fallback { display: none; align-items: center; gap: 12px; padding: 26px 18px; text-align: left; }
+    .proof-fallback.show { display: flex; }
+    .proof-fallback-icon { width: 42px; height: 42px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .proof-fallback-icon svg { width: 20px; height: 20px; }
+    .proof-fallback-copy strong { display: block; font-size: 12px; color: var(--text); margin-bottom: 2px; }
+    .proof-fallback-copy span { display: block; font-size: 10.5px; color: var(--sub); line-height: 1.45; }
+
+    .receipt-modal { width: 470px; padding: 18px; }
+    .receipt-paper { padding: 20px; border: 1px dashed var(--border2); border-radius: 9px; background: var(--card); color: var(--text); }
+    .receipt-brand { display: flex; align-items: center; gap: 9px; }
+    .receipt-logo { width: 32px; height: 32px; border-radius: 8px; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; flex-shrink: 0; }
+    .receipt-brand-text { font-size: 13px; font-weight: 800; letter-spacing: -0.2px; }
+    .receipt-brand-text span { color: var(--accent); }
+    .receipt-badge { display: inline-flex; align-items: center; gap: 5px; margin-top: 3px; padding: 2px 6px; border-radius: 4px; background: var(--green-soft); color: var(--green); font-size: 8.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+    .receipt-title { font-size: 14px; font-weight: 800; letter-spacing: -0.2px; margin-top: 16px; }
+    .receipt-caption { font-size: 9.5px; color: var(--sub); margin-top: 2px; }
+    .receipt-divider { border-top: 1px dashed var(--border2); margin: 14px 0; }
+    .receipt-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 4px 0; font-size: 10.5px; }
+    .receipt-row span { color: var(--sub); font-weight: 600; flex-shrink: 0; }
+    .receipt-row strong { color: var(--text); font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+    .receipt-total { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 12px; padding: 10px 12px; background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: 7px; }
+    .receipt-total span { font-size: 10.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .receipt-total strong { font-size: 18px; font-weight: 800; letter-spacing: -0.4px; color: var(--accent); white-space: nowrap; }
+    .receipt-foot { text-align: center; font-size: 9.5px; line-height: 1.5; color: var(--sub); margin-top: 14px; padding-top: 10px; border-top: 1px dashed var(--border2); }
+    .receipt-actions { display: flex; gap: 8px; margin-top: 14px; }
+
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes modalIn { from { opacity: 0; transform: translateY(6px) scale(0.99); } to { opacity: 1; transform: none; } }
+
+    .td-name, .td-email { overflow-wrap: anywhere; }
+
+    @media (max-width: 1100px) {
+      .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 1024px) {
+      .topbar { z-index: 210; }
+      .sidebar { top: calc(var(--top-h) + env(safe-area-inset-top)); width: min(272px, 86vw); z-index: 200; padding-bottom: env(safe-area-inset-bottom); box-shadow: 16px 0 40px rgba(15, 23, 42, 0.18); }
+      body.nav-open .sidebar { transform: translateX(0); }
+      .backdrop { top: calc(var(--top-h) + env(safe-area-inset-top)); z-index: 190; }
+      .backdrop.show { opacity: 1; pointer-events: auto; }
+      .main { margin-left: 0 !important; }
+      .wrapper { padding: 15px max(14px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+      .page-header-inner { padding: 15px max(16px, env(safe-area-inset-right)) 15px max(16px, env(safe-area-inset-left)); }
+      .side-link { min-height: 42px; padding: 10px 11px; }
+      .side-logout { padding: 10px; }
+      .nav-toggle { width: 38px; height: 38px; }
+    }
+    @media (max-width: 860px) {
+      .payments-table { min-width: 0; display: block; }
+      .payments-table thead { display: none; }
+      .payments-table tbody { display: block; }
+      .payments-table tr.payment-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; padding: 12px; margin-bottom: 9px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
+      .payments-table tr.payment-row:last-child { margin-bottom: 0; }
+      .payments-table tr.payment-row:hover td { background: transparent; }
+      .payments-table tbody td { display: block; padding: 0; border: 0; background: transparent !important; min-width: 0; font-size: 11.5px; }
+      .payments-table tbody td::before { content: attr(data-label); display: block; margin-bottom: 3px; font-size: 8.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--sub); }
+      .col-txn, .col-member, .col-plan, .col-actions { grid-column: 1 / -1; }
+      .col-txn { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 8px !important; border-bottom: 1px solid var(--border) !important; }
+      .col-txn::before { margin-bottom: 0; }
+      .col-member { padding-bottom: 1px !important; }
+      .col-plan::before, .col-amount::before, .col-ref::before, .col-proof::before, .col-status::before, .col-date::before { margin-bottom: 3px; }
+      .col-actions { display: block; padding-top: 9px !important; border-top: 1px solid var(--border) !important; }
+      .payments-table tbody td.col-actions::before { display: none; }
+      .col-actions .actions-cell { width: 100%; }
+      .col-actions .approve-form { width: 100%; display: flex; }
+      .col-actions .btn-verify, .col-actions .btn-receipt { width: 100%; min-height: 36px; justify-content: center; }
+      .payments-table tr.empty-row, .payments-table tr.no-results-row { display: block; border: 1px dashed var(--border); border-radius: 10px; background: var(--card); }
+      .payments-table tr.empty-row td, .payments-table tr.no-results-row td { display: block; width: 100%; padding: 0 !important; text-align: center; }
+      .payments-table tr.empty-row td::before, .payments-table tr.no-results-row td::before { display: none; }
+      .payments-empty { padding: 22px 12px; }
+      .table-wrap { overflow: visible; padding: 10px 0; }
+    }
+    @media (max-width: 768px) {
+      .banner-title { font-size: 21px; }
+      .page-header-inner { gap: 12px; }
+    }
+    @media (max-width: 700px) {
+      .page-header-inner { flex-wrap: wrap; }
+      .banner-right { width: 100%; }
+      .revenue-chip { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 11px; text-align: left; }
+      .banner-rev-lbl { margin-top: 0; }
+    }
+    @media (max-width: 640px) {
+      .toolbar { padding: 10px 13px; }
+      .search-field { flex: 1 1 100%; max-width: none; }
+      .select-wrap { flex: 1 1 100%; }
+      .filter-select { width: 100%; }
+      .date-range { flex: 1 1 100%; }
+      .date-field { flex: 1; }
+      .date-field input[type="date"] { width: 100%; }
+      .btn-reset { flex: 1 1 100%; }
+      .head-actions { width: 100%; }
+      .head-actions .btn-ghost { flex: 1; }
+    }
     @media (max-width: 600px) {
-      :root { --banner-h: 120px; }
-      .stats-grid { grid-template-columns: repeat(2, 1fr) !important; gap: 10px; }
-      .banner-content { padding: 0 18px; }
-      .banner-title { font-size: 22px; }
-      .banner-sub { font-size: 12px; }
-      .scard { padding: 14px; gap: 10px; }
-      .scard-icon { width: 36px; height: 36px; font-size: 17px; }
-      .scard-val { font-size: 22px; }
-      .section-head { padding: 12px 16px; }
-      .section-body { padding: 0 16px 14px; }
+      .stats-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; margin-bottom: 12px; }
+      .scard { padding: 12px 14px; gap: 10px; }
+      .scard-icon { width: 36px; height: 36px; border-radius: 8px; }
+      .scard-icon svg { width: 17px; height: 17px; }
+      .scard-val { font-size: 21px; }
+      .scard-val.money { font-size: 20px; }
+      .scard-lbl { font-size: 11px; }
+      .scard-note { font-size: 9.5px; }
+      .section-head { padding: 10px 13px; }
+      .tabs { padding: 9px 13px; }
+      .section-body { padding: 0 13px; }
+      .table-foot { padding: 9px 13px; }
+      .banner-sub { font-size: 11.5px; }
+      .receipt-modal { padding: 16px; }
+      .receipt-paper { padding: 16px; }
+    }
+    @media (max-width: 520px) {
+      .overlay { align-items: flex-end; padding: 0; }
+      .modal { width: 100%; max-width: none; max-height: 90dvh; border-radius: 16px 16px 0 0; border-bottom: none; padding: 20px 18px max(20px, env(safe-area-inset-bottom)); }
+      .modal-btns { flex-direction: column-reverse; }
+      .modal-btns.proof-btns { flex-direction: column; }
+      .modal-btns .btn-cancel, .modal-btns .btn-primary, .modal-btns .btn-secondary { width: 100%; }
+      .receipt-actions { flex-direction: column; }
+      .receipt-actions .btn-primary, .receipt-actions .btn-cancel { width: 100%; }
+      .proof-frame { max-height: 50vh; }
+      .proof-frame img { max-height: 46vh; }
+    }
+    @media (max-width: 400px) {
+      .topbar { padding-left: 12px; padding-right: 12px; gap: 8px; }
+      .topbar-brand-text { font-size: 12.5px; }
+      .theme-switch { padding: 0 6px; gap: 4px; }
+      .theme-track { width: 30px; height: 16px; }
+      .theme-knob { width: 12px; height: 12px; }
+      html[data-theme="dark"] .theme-knob { transform: translateX(14px); }
+    }
+    @media (max-width: 359px) {
+      .payments-table tr.payment-row { grid-template-columns: minmax(0, 1fr); }
+      .payment-row td[data-label] { grid-column: 1 / -1; }
+    }
+
+    @media print {
+      @page { margin: 14mm; }
+      body { background: #fff !important; color: #000 !important; }
+      .sidebar, .backdrop, .topbar, .page-header, .notice, .alert-green, .stats-grid, .section-head, .tabs, .toolbar, .table-foot, .head-actions, .col-actions { display: none !important; }
+      .main { margin: 0 !important; }
+      .wrapper { max-width: none !important; padding: 0 !important; }
+      .section { border: 0 !important; box-shadow: none !important; }
+      .section-body { padding: 0 !important; }
+      .table-wrap { overflow: visible !important; padding: 0 !important; }
+      .payments-table { display: table !important; width: 100% !important; min-width: 0 !important; }
+      .payments-table thead { display: table-header-group !important; }
+      .payments-table tbody { display: table-row-group !important; }
+      .payments-table tr.payment-row { display: table-row !important; }
+      .payments-table th, .payments-table td { display: table-cell !important; color: #000 !important; border-color: #ddd !important; font-size: 9.5px !important; padding: 6px 4px !important; background: #fff !important; }
+      .payments-table tbody td::before { display: none !important; }
+      .payments-table th.th-actions { display: none !important; }
+      .amount { color: #000 !important; }
+      .avatar { background: #fff !important; color: #000 !important; border-color: #999 !important; }
+      .pill { background: #fff !important; color: #000 !important; border: 1px solid #999 !important; }
+      .btn-proof, .ref, .duration-pill { background: #fff !important; color: #000 !important; border-color: #999 !important; }
+      .overlay { display: none !important; }
+      body.printing-receipt .main { display: none !important; }
+      body.printing-receipt #receiptModal { display: block !important; position: static !important; inset: auto !important; padding: 0 !important; background: #fff !important; backdrop-filter: none !important; }
+      body.printing-receipt #receiptModal .modal { width: 100% !important; max-width: none !important; max-height: none !important; overflow: visible !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; margin: 0 !important; }
+      body.printing-receipt .modal-close, body.printing-receipt .receipt-actions, body.printing-receipt .modal-tag { display: none !important; }
+      body.printing-receipt .receipt-paper { width: 92mm; max-width: 100% !important; margin: 0 auto !important; border: 0 !important; padding: 0 !important; background: #fff !important; color: #000 !important; }
+      body.printing-receipt .receipt-paper * { color: #000 !important; }
+      body.printing-receipt .receipt-logo { background: #000 !important; color: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      body.printing-receipt .receipt-badge { background: #fff !important; border: 1px solid #999 !important; }
+      body.printing-receipt .receipt-total { background: #f5f5f5 !important; border-color: #ddd !important; }
     }
   </style>
 </head>
 <body>
 
-<header class="topbar">
-  <button type="button" class="nav-toggle" id="navToggle" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">&#9776;</button>
-  <a href="admin.php" class="topbar-brand">
-    <div class="side-logo">FX</div>
-    <div class="topbar-title">FitX <span>Admin</span></div>
-  </a>
-  <div class="topbar-avatar"><?= strtoupper(substr($admin_name, 0, 1)) ?></div>
-</header>
-<div class="backdrop" id="navBackdrop"></div>
-
-<!-- SIDEBAR -->
 <aside class="sidebar" id="sidebar">
   <a href="admin.php" class="side-brand">
     <div class="side-logo">FX</div>
@@ -226,20 +552,20 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
   </a>
   <nav class="side-nav">
     <div class="side-group-label">Main</div>
-    <a href="admin.php" class="side-link">⊞ Dashboard</a>
+    <a href="admin.php" class="side-link"><span class="side-ico" aria-hidden="true">⊞</span> Dashboard</a>
 
     <div class="side-group-label">Membership &amp; Sales</div>
-    <a href="all_members.php" class="side-link">👥 Members</a>
-    <a href="payments.php" class="side-link active">💳 Payments</a>
+    <a href="all_members.php" class="side-link"><span class="side-ico" aria-hidden="true">👥</span> Members</a>
+    <a href="payments.php" class="side-link active"><span class="side-ico" aria-hidden="true">💳</span> Payments</a>
 
     <div class="side-group-label">Access &amp; Hardware</div>
-    <a href="admin_access_codes.php" class="side-link">🔑 Access Codes</a>
-    <a href="admin_enroll_rfid.php" class="side-link">🏷️ Enroll RFID</a>
-    <a href="admin_checkin.php" class="side-link">🚪 Check-In Kiosk</a>
+    <a href="admin_access_codes.php" class="side-link"><span class="side-ico" aria-hidden="true">🔑</span> Access Codes</a>
+    <a href="admin_enroll_rfid.php" class="side-link"><span class="side-ico" aria-hidden="true">🏷️</span> Enroll RFID</a>
+    <a href="admin_checkin.php" class="side-link"><span class="side-ico" aria-hidden="true">🚪</span> Check-In Kiosk</a>
 
     <div class="side-group-label">System</div>
-    <a href="analytics.php" class="side-link">📊 Analytics</a>
-    <a href="settings.php" class="side-link">⚙️ Settings</a>
+    <a href="analytics.php" class="side-link"><span class="side-ico" aria-hidden="true">📊</span> Analytics</a>
+    <a href="settings.php" class="side-link"><span class="side-ico" aria-hidden="true">⚙️</span> Settings</a>
   </nav>
   <div class="side-bottom">
     <div class="side-chip">
@@ -249,21 +575,39 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
     <a href="logout.php" class="side-logout">Log out</a>
   </div>
 </aside>
+<div class="backdrop" id="navBackdrop"></div>
 
 <div class="main">
 
-<div class="banner">
-  <div class="banner-fallback"></div>
-  <div class="banner-overlay"></div>
-  <div class="banner-content">
-    <div>
-      <div class="banner-eyebrow">Admin — Finance</div>
-      <div class="banner-title">Payments</div>
-      <div class="banner-sub">Review reference numbers, approve pending payments, and track revenue</div>
+<header class="topbar">
+  <button type="button" class="nav-toggle" id="navToggle" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="true">&#9776;</button>
+  <a href="admin.php" class="topbar-brand">
+    <div class="topbar-logo">FX</div>
+    <div class="topbar-brand-text">FitX <span>Admin</span></div>
+  </a>
+  <div class="topbar-spacer"></div>
+  <div class="topbar-actions">
+    <button type="button" class="theme-switch" id="themeToggle" role="switch" aria-checked="false" aria-label="Toggle dark mode" title="Switch to dark mode">
+      <span class="theme-icon sun" aria-hidden="true">☀</span>
+      <span class="theme-track" aria-hidden="true"><span class="theme-knob"></span></span>
+      <span class="theme-icon moon" aria-hidden="true">☾</span>
+    </button>
+    <div class="topbar-avatar" title="<?= htmlspecialchars($admin_name) ?>"><?= strtoupper(substr($admin_name, 0, 1)) ?></div>
+  </div>
+</header>
+
+<div class="page-header">
+  <div class="page-header-inner">
+    <div class="page-header-copy">
+      <div class="banner-eyebrow">Admin &mdash; Finance</div>
+      <h1 class="banner-title">Payments</h1>
+      <div class="banner-sub">Review references, verify payments, and keep revenue moving</div>
     </div>
     <div class="banner-right">
-      <div class="banner-stat-val" style="color:#4ade80">₱<?= number_format($revenue_month, 0) ?></div>
-      <div class="banner-stat-lbl">Revenue this month</div>
+      <div class="revenue-chip">
+        <div class="banner-rev-val">&#8369;<?= number_format($revenue_month, 0) ?></div>
+        <div class="banner-rev-lbl">Revenue this month</div>
+      </div>
     </div>
   </div>
 </div>
@@ -271,165 +615,693 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
 <div class="wrapper">
 
   <?php if (isset($_GET['approved'])): ?>
-    <div class="info-bar" style="background:var(--green-dim);border-color:rgba(22,163,74,0.25);color:#86efac;">
-      <span style="font-size:18px;">✅</span>
-      <span><strong>Payment approved</strong> — membership activated.</span>
+    <div class="alert-green">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><path d="m9 11 3 3L22 4"></path></svg>
+      <span><strong>Payment verified</strong> &mdash; membership activated.</span>
     </div>
   <?php endif; ?>
 
-  <div class="info-bar">
-    <span style="font-size:18px;">🧾</span>
-    <span>
-      Members submit a <strong>reference number</strong> (plus optional proof photo) when they pay.
-      Review it here and approve to activate their plan.
-    </span>
+  <div class="notice">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6"></path><path d="M16 13H8"></path><path d="M16 17H8"></path><path d="M10 9H8"></path></svg>
+    <span>Members submit a <strong>reference number</strong> and an optional proof photo when they pay. Verify the record to activate the matching plan automatically.</span>
   </div>
 
   <div class="stats-grid">
-
     <div class="scard">
-      <div class="scard-icon ic-amber">⏳</div>
-      <div>
-        <div class="scard-val" style="color:#fbbf24"><?= $pending_count ?></div>
-        <div class="scard-lbl">Pending Approval</div>
-        <div class="scard-note">Needs review</div>
+      <div class="scard-icon ic-orange">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle><path d="M6 12h.01M18 12h.01"></path></svg>
+      </div>
+      <div class="scard-copy">
+        <div class="scard-val money">&#8369;<?= number_format($revenue_all, 0) ?></div>
+        <div class="scard-lbl">Total Revenue</div>
+        <div class="scard-note">All-time collected</div>
       </div>
     </div>
 
     <div class="scard">
-      <div class="scard-icon ic-green">✅</div>
-      <div>
-        <div class="scard-val" style="color:#4ade80"><?= $paid_count ?></div>
-        <div class="scard-lbl">Total Transactions</div>
-        <div class="scard-note">All time</div>
+      <div class="scard-icon ic-blue">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"></path><path d="m7 14 4-4 3 3 5-6"></path></svg>
       </div>
-    </div>
-
-    <div class="scard">
-      <div class="scard-icon ic-blue">📅</div>
-      <div>
-        <div class="scard-val" style="color:#60a5fa;font-size:20px;">₱<?= number_format($revenue_month, 0) ?></div>
-        <div class="scard-lbl">Revenue this month</div>
+      <div class="scard-copy">
+        <div class="scard-val money">&#8369;<?= number_format($revenue_month, 0) ?></div>
+        <div class="scard-lbl">Monthly Income</div>
         <div class="scard-note"><?= date('F Y') ?></div>
       </div>
     </div>
 
     <div class="scard">
-      <div class="scard-icon ic-red">💰</div>
-      <div>
-        <div class="scard-val" style="font-size:20px;">₱<?= number_format($revenue_all, 0) ?></div>
-        <div class="scard-lbl">Total Revenue</div>
-        <div class="scard-note">All time</div>
+      <div class="scard-icon ic-amber">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+      </div>
+      <div class="scard-copy">
+        <div class="scard-val pending"><?= $pending_count ?></div>
+        <div class="scard-lbl">Pending Verifications</div>
+        <div class="scard-note"><?= $pending_count > 0 ? 'Awaiting review' : 'All clear' ?></div>
       </div>
     </div>
 
+    <div class="scard">
+      <div class="scard-icon ic-green">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><path d="m9 11 3 3L22 4"></path></svg>
+      </div>
+      <div class="scard-copy">
+        <div class="scard-val paid"><?= $paid_count ?></div>
+        <div class="scard-lbl">Verified Payments</div>
+        <div class="scard-note"><?= $premium_count ?> premium member<?= $premium_count === 1 ? '' : 's' ?></div>
+      </div>
+    </div>
   </div>
 
   <div class="section">
-
     <div class="section-head">
-      <span class="section-title">Transaction Records</span>
-      <div class="filter-bar">
-        <span style="font-size:12px;color:var(--sub)">Filter:</span>
-        <a href="payments.php?status=pending" class="filter-link <?= $filter==='pending'?'on':'' ?>">Pending</a>
-        <a href="payments.php?status=paid"    class="filter-link <?= $filter==='paid'?'on':'' ?>">Paid</a>
-        <a href="payments.php?status=all"     class="filter-link <?= $filter==='all'?'on':'' ?>">All</a>
+      <div class="head-left">
+        <span class="section-title">Payment Records</span>
+        <span class="section-meta" id="visibleMeta"><?= count($rows) ?> shown</span>
+      </div>
+      <div class="head-actions">
+        <button type="button" class="btn-ghost" id="exportCsv" aria-label="Export visible payments to CSV">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="M7 10l5 5 5-5"></path><path d="M12 15V3"></path></svg>
+          Export CSV
+        </button>
+        <button type="button" class="btn-ghost" id="printPage" aria-label="Print payment records">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"></path><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+          Print
+        </button>
       </div>
     </div>
 
+    <div class="tabs">
+      <a href="payments.php?status=all" class="tab <?= $filter === 'all' ? 'on' : '' ?>">All <span class="tab-n"><?= $pending_count + $paid_count ?></span></a>
+      <a href="payments.php?status=pending" class="tab <?= $filter === 'pending' ? 'on' : '' ?>">Pending <span class="tab-n"><?= $pending_count ?></span></a>
+      <a href="payments.php?status=paid" class="tab <?= $filter === 'paid' ? 'on' : '' ?>">Paid <span class="tab-n"><?= $paid_count ?></span></a>
+    </div>
+
+    <div class="toolbar">
+      <div class="search-field">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <input type="search" class="search-input" id="paymentSearch" placeholder="Search name, email or reference..." aria-label="Search payments by member name or reference code" autocomplete="off"/>
+      </div>
+
+      <div class="select-wrap">
+        <select class="filter-select" id="statusFilter" aria-label="Filter by payment status">
+          <option value="all" <?= $filter === 'all' ? 'selected' : '' ?>>All statuses</option>
+          <option value="paid" <?= $filter === 'paid' ? 'selected' : '' ?>>Completed</option>
+          <option value="pending" <?= $filter === 'pending' ? 'selected' : '' ?>>Pending</option>
+          <option value="failed">Failed</option>
+          <option value="refunded">Refunded</option>
+        </select>
+      </div>
+
+      <div class="date-range">
+        <label class="date-field">
+          <span>From</span>
+          <input type="date" id="dateFrom" aria-label="Filter payments from date"/>
+        </label>
+        <label class="date-field">
+          <span>To</span>
+          <input type="date" id="dateTo" aria-label="Filter payments to date"/>
+        </label>
+      </div>
+
+      <button type="button" class="btn-reset" id="clearFilters">Reset</button>
+    </div>
+
     <?php if (empty($rows)): ?>
-      <div class="section-empty">No transactions found.</div>
+      <div class="section-body">
+        <div class="payments-empty">No transactions found.</div>
+      </div>
     <?php else: ?>
 
-    <div class="section-body" style="overflow-x:auto;">
-      <table>
-        <thead>
-          <tr>
-            <th>Member</th>
-            <th>Description</th>
-            <th>Amount</th>
-            <th>Reference #</th>
-            <th>Proof</th>
-            <th>Status</th>
-            <th>Date / Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          <?php foreach ($rows as $row): ?>
-          <tr>
+    <div class="section-body">
+      <div class="table-wrap">
+        <table class="payments-table" id="paymentsTable">
+          <thead>
+            <tr>
+              <th scope="col">Transaction ID</th>
+              <th scope="col">Member</th>
+              <th scope="col">Plan / Description</th>
+              <th scope="col">Amount</th>
+              <th scope="col">Reference #</th>
+              <th scope="col">Proof</th>
+              <th scope="col">Status</th>
+              <th scope="col">Date</th>
+              <th scope="col" class="th-actions">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <?php foreach ($rows as $row): ?>
+            <?php
+              $status_key = strtolower((string)$row['status']);
+              $status_class = in_array($status_key, ['paid', 'pending', 'failed', 'refunded'], true) ? $status_key : 'pending';
+              $status_labels = ['paid' => 'Paid', 'pending' => 'Pending', 'failed' => 'Failed', 'refunded' => 'Refunded'];
+              $status_label = $status_labels[$status_key] ?? ucfirst($status_key);
+              $txn_label = 'TXN-' . str_pad((string)(int)$row['payment_id'], 5, '0', STR_PAD_LEFT);
+              $plan_days = payment_plan_days($row['description'], (float)$row['amount']);
+              $date_iso = ($row['status'] === 'paid' && !empty($row['paid_at'])) ? date('Y-m-d', strtotime($row['paid_at'])) : '';
+              $date_label = ($row['status'] === 'paid' && !empty($row['paid_at'])) ? date('M j, Y g:i A', strtotime($row['paid_at'])) : '';
+            ?>
+            <tr class="payment-row"
+                data-txn="<?= htmlspecialchars($txn_label, ENT_QUOTES) ?>"
+                data-name="<?= htmlspecialchars($row['full_name'], ENT_QUOTES) ?>"
+                data-email="<?= htmlspecialchars($row['email'], ENT_QUOTES) ?>"
+                data-plan="<?= htmlspecialchars($row['description'], ENT_QUOTES) ?>"
+                data-ref="<?= htmlspecialchars($row['reference_number'] ?? '', ENT_QUOTES) ?>"
+                data-amount="&#8369;<?= number_format((float)$row['amount'], 2) ?>"
+                data-amount-raw="<?= htmlspecialchars(number_format((float)$row['amount'], 2, '.', ''), ENT_QUOTES) ?>"
+                data-status="<?= htmlspecialchars($status_key, ENT_QUOTES) ?>"
+                data-date="<?= htmlspecialchars($date_iso, ENT_QUOTES) ?>"
+                data-date-label="<?= htmlspecialchars($date_label, ENT_QUOTES) ?>"
+                data-payment-id="<?= (int)$row['payment_id'] ?>">
 
-            <td>
-              <div class="td-name"><?= htmlspecialchars($row['full_name']) ?></div>
-              <div class="td-email"><?= htmlspecialchars($row['email']) ?></div>
-            </td>
+              <td class="col-txn" data-label="Transaction">
+                <span class="txn-id"><?= htmlspecialchars($txn_label) ?></span>
+              </td>
 
-            <td><span class="cell-ellip"><?= htmlspecialchars($row['description']) ?></span></td>
-
-            <td style="color:var(--text);font-weight:600;">
-              ₱<?= number_format((float)$row['amount'], 0) ?>
-            </td>
-
-            <td><span class="ref">#<?= htmlspecialchars($row['reference_number'] ?? 'none') ?></span></td>
-
-            <td>
-              <?php if (!empty($row['proof_file'])):
-                $raw  = $row['proof_file'];
-                $base = (strpos($raw, 'uploads/') === false) ? 'uploads/proofs/' . $raw : $raw;
-                $path = file_exists($base) ? $base : '../' . $base;
-              ?>
-                <a href="<?= htmlspecialchars($path) ?>" target="_blank" class="btn-proof">View Proof</a>
-              <?php else: ?>
-                <span style="font-size:11px;color:var(--sub);">No Upload</span>
-              <?php endif; ?>
-            </td>
-
-            <td>
-              <?php if ($row['status'] === 'paid'): ?>
-                <span class="pill paid">✓ Paid</span>
-              <?php else: ?>
-                <span class="pill pending">⏳ Pending</span>
-              <?php endif; ?>
-            </td>
-
-            <td style="font-size:12px;">
-              <?php if ($row['status'] === 'paid'): ?>
-                <?= date('M j, Y g:i A', strtotime($row['paid_at'])) ?>
-              <?php else: ?>
-                <div class="approve-form">
-                  <span class="pill duration" title="Duration is set automatically from the member's purchased plan"><?= htmlspecialchars(payment_plan_label(payment_plan_days($row['description'], (float)$row['amount']))) ?></span>
-                  <form method="POST">
-                    <input type="hidden" name="payment_id" value="<?= (int)$row['payment_id'] ?>">
-                    <button type="submit" class="btn-approve">Approve</button>
-                  </form>
+              <td class="col-member" data-label="Member">
+                <div class="member-cell">
+                  <div class="avatar" aria-hidden="true"><?= strtoupper(substr($row['full_name'], 0, 1)) ?></div>
+                  <div class="member-copy">
+                    <div class="td-name"><?= htmlspecialchars($row['full_name']) ?></div>
+                    <div class="td-email"><?= htmlspecialchars($row['email']) ?></div>
+                  </div>
                 </div>
-              <?php endif; ?>
-            </td>
+              </td>
 
-          </tr>
-          <?php endforeach; ?>
-        </tbody>
-      </table>
+              <td class="col-plan" data-label="Plan">
+                <div class="td-plan" title="<?= htmlspecialchars($row['description']) ?>"><?= htmlspecialchars($row['description']) ?></div>
+                <?php if ($row['status'] !== 'paid'): ?>
+                  <span class="duration-pill" title="Duration is set automatically from the member's purchased plan"><?= htmlspecialchars(payment_plan_label($plan_days)) ?></span>
+                <?php endif; ?>
+              </td>
+
+              <td class="col-amount" data-label="Amount">
+                <span class="amount">&#8369;<?= number_format((float)$row['amount'], 0) ?></span>
+              </td>
+
+              <td class="col-ref" data-label="Reference">
+                <span class="ref" title="<?= htmlspecialchars($row['reference_number'] ?? 'No reference number') ?>">#<?= htmlspecialchars($row['reference_number'] ?? 'none') ?></span>
+              </td>
+
+              <td class="col-proof" data-label="Proof">
+                <?php if (!empty($row['proof_file'])):
+                  $raw  = $row['proof_file'];
+                  $base = (strpos($raw, 'uploads/') === false) ? 'uploads/proofs/' . $raw : $raw;
+                  $path = file_exists($base) ? $base : '../' . $base;
+                ?>
+                  <a href="<?= htmlspecialchars($path) ?>" target="_blank" rel="noopener" class="btn-proof" data-proof-trigger data-proof="<?= htmlspecialchars($path, ENT_QUOTES) ?>">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                    View Proof
+                  </a>
+                <?php else: ?>
+                  <span class="no-proof">No upload</span>
+                <?php endif; ?>
+              </td>
+
+              <td class="col-status" data-label="Status">
+                <span class="pill <?= htmlspecialchars($status_class, ENT_QUOTES) ?>"><span class="pill-dot"></span><?= htmlspecialchars($status_label) ?></span>
+              </td>
+
+              <td class="col-date" data-label="Date">
+                <?php if ($row['status'] === 'paid' && !empty($row['paid_at'])): ?>
+                  <div class="date-main"><?= date('M j, Y', strtotime($row['paid_at'])) ?></div>
+                  <div class="date-sub"><?= date('g:i A', strtotime($row['paid_at'])) ?></div>
+                <?php else: ?>
+                  <div class="date-main is-muted">Awaiting review</div>
+                  <div class="date-sub">Not yet verified</div>
+                <?php endif; ?>
+              </td>
+
+              <td class="col-actions" data-label="Actions">
+                <div class="actions-cell">
+                  <?php if ($row['status'] === 'paid'): ?>
+                    <button type="button" class="btn-receipt" data-receipt-trigger>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"></path><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+                      Receipt
+                    </button>
+                  <?php else: ?>
+                    <form method="POST" class="approve-form">
+                      <input type="hidden" name="payment_id" value="<?= (int)$row['payment_id'] ?>">
+                      <button type="submit" class="btn-verify">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+                        Verify
+                      </button>
+                    </form>
+                  <?php endif; ?>
+                </div>
+              </td>
+
+            </tr>
+            <?php endforeach; ?>
+            <tr class="no-results-row" id="noResultsRow" hidden>
+              <td colspan="9" class="payments-empty">No transactions match your search or filters.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="table-foot">
+      <span><strong id="footVisibleCount"><?= count($rows) ?></strong> of <?= count($rows) ?> transaction<?= count($rows) === 1 ? '' : 's' ?> shown</span>
+      <span><?= $pending_count ?> pending verification<?= $pending_count === 1 ? '' : 's' ?></span>
     </div>
 
     <?php endif; ?>
   </div>
 
-</div><!-- /.main -->
+</div>
+
+</div>
+
+<div class="overlay" id="approveModal" role="dialog" aria-modal="true" aria-labelledby="approveTitle">
+  <div class="modal modal-sm">
+    <button type="button" class="modal-close" data-close aria-label="Close dialog">&times;</button>
+    <div class="modal-tag">Payment verification</div>
+    <h3 class="modal-title" id="approveTitle">Verify this payment?</h3>
+    <p class="sub">This marks the transaction as paid and activates the member's plan immediately.</p>
+    <div class="summary-box">
+      <div class="summary-row"><span>Member</span><strong id="approveMember"></strong></div>
+      <div class="summary-row"><span>Plan</span><strong id="approvePlan"></strong></div>
+      <div class="summary-row"><span>Reference</span><strong id="approveRef"></strong></div>
+      <div class="summary-row"><span>Amount</span><strong class="is-amount" id="approveAmount"></strong></div>
+    </div>
+    <div class="modal-btns">
+      <button type="button" class="btn-primary" id="confirmApprove">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+        Yes, verify payment
+      </button>
+      <button type="button" class="btn-cancel" data-close>Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="proofModal" role="dialog" aria-modal="true" aria-labelledby="proofTitle">
+  <div class="modal modal-wide">
+    <button type="button" class="modal-close" data-close aria-label="Close dialog">&times;</button>
+    <div class="modal-tag">Proof of payment</div>
+    <h3 class="modal-title" id="proofTitle">Payment proof</h3>
+    <p class="sub" id="proofSub">Submitted by member</p>
+    <div class="proof-frame">
+      <img id="proofImage" alt="Proof of payment preview" hidden/>
+      <div class="proof-fallback" id="proofFallback">
+        <div class="proof-fallback-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6"></path></svg>
+        </div>
+        <div class="proof-fallback-copy">
+          <strong>Preview not available</strong>
+          <span>This file is not an image. Open it in a new tab to review the proof.</span>
+        </div>
+      </div>
+    </div>
+    <div class="modal-btns proof-btns">
+      <a href="#" id="proofOpenLink" target="_blank" rel="noopener" class="btn-secondary">Open in new tab</a>
+      <button type="button" class="btn-cancel" data-close>Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="receiptModal" role="dialog" aria-modal="true" aria-labelledby="receiptHeading">
+  <div class="modal receipt-modal">
+    <button type="button" class="modal-close" data-close aria-label="Close dialog">&times;</button>
+    <div class="receipt-paper" id="receiptPaper">
+      <div class="receipt-brand">
+        <div class="receipt-logo">FX</div>
+        <div>
+          <div class="receipt-brand-text">FitX <span>Training Club</span></div>
+          <div class="receipt-badge">Verified payment</div>
+        </div>
+      </div>
+      <div class="receipt-title" id="receiptHeading">Official Payment Receipt</div>
+      <div class="receipt-caption">Thank you for keeping your membership active.</div>
+      <div class="receipt-divider"></div>
+      <div class="receipt-row"><span>Receipt No.</span><strong id="receiptNo"></strong></div>
+      <div class="receipt-row"><span>Member</span><strong id="receiptMember"></strong></div>
+      <div class="receipt-row"><span>Email</span><strong id="receiptEmail"></strong></div>
+      <div class="receipt-row"><span>Plan</span><strong id="receiptPlan"></strong></div>
+      <div class="receipt-row"><span>Reference</span><strong id="receiptRef"></strong></div>
+      <div class="receipt-row"><span>Date paid</span><strong id="receiptDate"></strong></div>
+      <div class="receipt-total"><span>Total paid</span><strong id="receiptAmount"></strong></div>
+      <div class="receipt-foot">This receipt confirms a verified payment recorded in the FitX admin system.</div>
+    </div>
+    <div class="receipt-actions">
+      <button type="button" class="btn-primary" id="printReceipt">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V2h12v7"></path><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+        Print Receipt
+      </button>
+      <button type="button" class="btn-cancel" data-close>Close</button>
+    </div>
+  </div>
+</div>
 
 <script>
 (function () {
+  var root = document.documentElement;
+  var btn = document.getElementById('themeToggle');
+  var meta = document.querySelector('meta[name="theme-color"]');
+  var KEY = 'fitx-admin-theme';
+  function saved() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
+  function apply(theme) {
+    var dark = theme === 'dark';
+    root.setAttribute('data-theme', dark ? 'dark' : 'light');
+    if (meta) meta.setAttribute('content', dark ? '#313338' : '#F8F9FA');
+    if (btn) {
+      btn.setAttribute('aria-checked', dark ? 'true' : 'false');
+      btn.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
+    }
+  }
+  apply(saved() === 'dark' ? 'dark' : 'light');
+  if (btn) {
+    btn.addEventListener('click', function () {
+      var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      apply(next);
+      try { localStorage.setItem(KEY, next); } catch (e) {}
+    });
+  }
+})();
+
+(function () {
   var sb = document.getElementById('sidebar'), bd = document.getElementById('navBackdrop'), btn = document.getElementById('navToggle');
   if (!sb || !bd || !btn) return;
-  function setOpen(o) {
-    sb.classList.toggle('open', o); bd.classList.toggle('show', o);
-    document.body.classList.toggle('nav-open', o);
-    btn.setAttribute('aria-expanded', o ? 'true' : 'false');
+  var body = document.body;
+  var mq = window.matchMedia('(min-width: 1025px)');
+  var KEY = 'fitx-admin-sidebar';
+  function saved() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
+  function desktopOpen() { return !body.classList.contains('nav-collapsed'); }
+  function syncBtn() {
+    var open = mq.matches ? desktopOpen() : body.classList.contains('nav-open');
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
-  btn.addEventListener('click', function () { setOpen(!sb.classList.contains('open')); });
-  bd.addEventListener('click', function () { setOpen(false); });
-  sb.addEventListener('click', function (e) { if (e.target.closest('a')) setOpen(false); });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setOpen(false); });
-  window.addEventListener('resize', function () { if (window.innerWidth > 1024) setOpen(false); });
+  function closeMobile() {
+    body.classList.remove('nav-open');
+    bd.classList.remove('show');
+  }
+  if (mq.matches && saved() === 'closed') body.classList.add('nav-collapsed');
+  closeMobile();
+  syncBtn();
+  btn.addEventListener('click', function () {
+    if (mq.matches) {
+      var wasOpen = desktopOpen();
+      body.classList.toggle('nav-collapsed', wasOpen);
+      try { localStorage.setItem(KEY, wasOpen ? 'closed' : 'open'); } catch (e) {}
+    } else {
+      var open = !body.classList.contains('nav-open');
+      body.classList.toggle('nav-open', open);
+      bd.classList.toggle('show', open);
+    }
+    syncBtn();
+  });
+  bd.addEventListener('click', function () { closeMobile(); syncBtn(); });
+  sb.addEventListener('click', function (e) {
+    if (e.target.closest('a') && !mq.matches) { closeMobile(); syncBtn(); }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { closeMobile(); syncBtn(); }
+  });
+  window.addEventListener('resize', function () {
+    if (mq.matches) closeMobile();
+    syncBtn();
+  });
+})();
+
+(function () {
+  var rows = Array.prototype.slice.call(document.querySelectorAll('.payment-row'));
+  var search = document.getElementById('paymentSearch');
+  var status = document.getElementById('statusFilter');
+  var dateFrom = document.getElementById('dateFrom');
+  var dateTo = document.getElementById('dateTo');
+  var reset = document.getElementById('clearFilters');
+  var visibleMeta = document.getElementById('visibleMeta');
+  var footVisible = document.getElementById('footVisibleCount');
+  var noResults = document.getElementById('noResultsRow');
+  var initialStatus = status ? status.value : 'all';
+  var activeTab = document.querySelector('.tabs .tab.on');
+  var serverStatus = 'all';
+  if (activeTab) {
+    var tabMatch = (activeTab.getAttribute('href') || '').match(/[?&]status=([^&]+)/);
+    if (tabMatch) serverStatus = decodeURIComponent(tabMatch[1]);
+  }
+
+  function matches(row, query, chosenStatus, from, to) {
+    if (query) {
+      var haystack = [
+        row.dataset.name || '',
+        row.dataset.email || '',
+        row.dataset.ref || '',
+        row.dataset.txn || '',
+        row.dataset.plan || ''
+      ].join(' ').toLowerCase();
+      if (haystack.indexOf(query) === -1) return false;
+    }
+    if (chosenStatus !== 'all' && row.dataset.status !== chosenStatus) return false;
+    if (from || to) {
+      var date = row.dataset.date || '';
+      if (!date) return false;
+      if (from && date < from) return false;
+      if (to && date > to) return false;
+    }
+    return true;
+  }
+
+  function applyFilters() {
+    if (!search || !status || !dateFrom || !dateTo) return;
+    var query = search.value.trim().toLowerCase();
+    var chosenStatus = status.value;
+    var from = dateFrom.value;
+    var to = dateTo.value;
+    var shown = 0;
+
+    rows.forEach(function (row) {
+      var ok = matches(row, query, chosenStatus, from, to);
+      row.hidden = !ok;
+      if (ok) shown++;
+    });
+
+    if (visibleMeta) visibleMeta.textContent = shown + ' of ' + rows.length + ' shown';
+    if (footVisible) footVisible.textContent = shown;
+    if (noResults) noResults.hidden = shown !== 0;
+  }
+
+  search.addEventListener('input', applyFilters);
+  status.addEventListener('change', function () {
+    var chosen = status.value;
+    var serverBacked = chosen === 'all' || chosen === 'paid' || chosen === 'pending';
+    if (serverBacked && chosen !== serverStatus) {
+      window.location.href = 'payments.php?status=' + encodeURIComponent(chosen);
+      return;
+    }
+    applyFilters();
+  });
+  dateFrom.addEventListener('change', applyFilters);
+  dateTo.addEventListener('change', applyFilters);
+
+  if (reset) {
+    reset.addEventListener('click', function () {
+      search.value = '';
+      status.value = initialStatus;
+      dateFrom.value = '';
+      dateTo.value = '';
+      applyFilters();
+      search.focus();
+    });
+  }
+
+  applyFilters();
+})();
+
+(function () {
+  var approveModal = document.getElementById('approveModal');
+  var pendingForm = null;
+  var approveMember = document.getElementById('approveMember');
+  var approvePlan = document.getElementById('approvePlan');
+  var approveRef = document.getElementById('approveRef');
+  var approveAmount = document.getElementById('approveAmount');
+  var confirmApprove = document.getElementById('confirmApprove');
+
+  document.querySelectorAll('form.approve-form').forEach(function (form) {
+    form.addEventListener('submit', function (e) {
+      if (!approveModal) return;
+      e.preventDefault();
+      var row = form.closest('.payment-row');
+      pendingForm = form;
+      if (approveMember) approveMember.textContent = row.dataset.name || '—';
+      if (approvePlan) approvePlan.textContent = row.dataset.plan || '—';
+      if (approveRef) approveRef.textContent = row.dataset.ref ? '#' + row.dataset.ref : 'No reference';
+      if (approveAmount) approveAmount.textContent = row.dataset.amount || '—';
+      openOverlay(approveModal);
+    });
+  });
+
+  if (confirmApprove) {
+    confirmApprove.addEventListener('click', function () {
+      if (!pendingForm) return;
+      var form = pendingForm;
+      pendingForm = null;
+      closeOverlay(approveModal);
+      form.submit();
+    });
+  }
+})();
+
+(function () {
+  var proofModal = document.getElementById('proofModal');
+  var proofImage = document.getElementById('proofImage');
+  var proofFallback = document.getElementById('proofFallback');
+  var proofOpenLink = document.getElementById('proofOpenLink');
+  var proofSub = document.getElementById('proofSub');
+
+  document.querySelectorAll('[data-proof-trigger]').forEach(function (link) {
+    link.addEventListener('click', function (e) {
+      if (!proofModal) return;
+      e.preventDefault();
+      var row = link.closest('.payment-row');
+      var url = link.getAttribute('data-proof') || link.getAttribute('href') || '';
+      var isImage = /\.(jpe?g|png|gif|webp|bmp|svg)(\?.*)?$/i.test(url);
+
+      if (proofSub && row) {
+        var member = row.dataset.name || 'Member';
+        var ref = row.dataset.ref ? ' · Reference #' + row.dataset.ref : '';
+        proofSub.textContent = 'Submitted by ' + member + ref;
+      }
+      if (proofOpenLink) proofOpenLink.href = url;
+
+      if (proofImage) {
+        proofImage.onerror = function () {
+          proofImage.hidden = true;
+          if (proofFallback) proofFallback.classList.add('show');
+        };
+        if (isImage) {
+          proofImage.hidden = false;
+          proofImage.src = url;
+          if (proofFallback) proofFallback.classList.remove('show');
+        } else {
+          proofImage.hidden = true;
+          proofImage.removeAttribute('src');
+          if (proofFallback) proofFallback.classList.add('show');
+        }
+      }
+      openOverlay(proofModal);
+    });
+  });
+})();
+
+(function () {
+  var receiptModal = document.getElementById('receiptModal');
+  var receiptNo = document.getElementById('receiptNo');
+  var receiptMember = document.getElementById('receiptMember');
+  var receiptEmail = document.getElementById('receiptEmail');
+  var receiptPlan = document.getElementById('receiptPlan');
+  var receiptRef = document.getElementById('receiptRef');
+  var receiptDate = document.getElementById('receiptDate');
+  var receiptAmount = document.getElementById('receiptAmount');
+  var printReceipt = document.getElementById('printReceipt');
+
+  document.querySelectorAll('[data-receipt-trigger]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      if (!receiptModal) return;
+      var row = btn.closest('.payment-row');
+      if (!row) return;
+      if (receiptNo) receiptNo.textContent = row.dataset.txn || '—';
+      if (receiptMember) receiptMember.textContent = row.dataset.name || '—';
+      if (receiptEmail) receiptEmail.textContent = row.dataset.email || '—';
+      if (receiptPlan) receiptPlan.textContent = row.dataset.plan || '—';
+      if (receiptRef) receiptRef.textContent = row.dataset.ref ? '#' + row.dataset.ref : 'No reference';
+      if (receiptDate) receiptDate.textContent = row.dataset.dateLabel || '—';
+      if (receiptAmount) receiptAmount.textContent = row.dataset.amount || '—';
+      openOverlay(receiptModal);
+    });
+  });
+
+  if (printReceipt) {
+    printReceipt.addEventListener('click', function () {
+      document.body.classList.add('printing-receipt');
+      window.print();
+    });
+  }
+  window.addEventListener('afterprint', function () {
+    document.body.classList.remove('printing-receipt');
+  });
+})();
+
+(function () {
+  var modalState = { lastFocus: null };
+
+  window.openOverlay = window.openOverlay || function (modal) {
+    if (!modal) return;
+    modalState.lastFocus = document.activeElement;
+    modal.classList.add('open');
+    document.body.classList.add('modal-open');
+    var focusTarget = modal.querySelector('.modal-close') || modal.querySelector('button, a, input');
+    if (focusTarget) window.setTimeout(function () { focusTarget.focus(); }, 30);
+  };
+
+  window.closeOverlay = window.closeOverlay || function (modal) {
+    if (!modal) return;
+    modal.classList.remove('open');
+    document.body.classList.remove('printing-receipt');
+    if (!document.querySelector('.overlay.open')) document.body.classList.remove('modal-open');
+    if (modalState.lastFocus) {
+      try { modalState.lastFocus.focus(); } catch (e) {}
+      modalState.lastFocus = null;
+    }
+  };
+})();
+
+(function () {
+  document.querySelectorAll('.overlay').forEach(function (modal) {
+    modal.addEventListener('click', function (e) {
+      if (e.target === modal) closeOverlay(modal);
+    });
+    modal.querySelectorAll('[data-close]').forEach(function (btn) {
+      btn.addEventListener('click', function () { closeOverlay(modal); });
+    });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    var open = document.querySelector('.overlay.open');
+    if (open) closeOverlay(open);
+  });
+})();
+
+(function () {
+  var exportBtn = document.getElementById('exportCsv');
+  var printBtn = document.getElementById('printPage');
+  var rows = Array.prototype.slice.call(document.querySelectorAll('.payment-row'));
+
+  function csvCell(value) {
+    return '"' + String(value == null ? '' : value).replace(/"/g, '""') + '"';
+  }
+
+  if (exportBtn) {
+    exportBtn.addEventListener('click', function () {
+      var visible = rows.filter(function (row) { return !row.hidden; });
+      var statusNames = { paid: 'Completed', pending: 'Pending', failed: 'Failed', refunded: 'Refunded' };
+      var lines = [['Transaction ID', 'Member', 'Email', 'Plan', 'Amount', 'Reference', 'Status', 'Date'].map(csvCell).join(',')];
+      visible.forEach(function (row) {
+        lines.push([
+          row.dataset.txn,
+          row.dataset.name,
+          row.dataset.email,
+          row.dataset.plan,
+          row.dataset.amountRaw || row.dataset.amount,
+          row.dataset.ref,
+          statusNames[row.dataset.status] || row.dataset.status,
+          row.dataset.dateLabel
+        ].map(csvCell).join(','));
+      });
+      var blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'fitx-payments-' + new Date().toISOString().slice(0, 10) + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    });
+  }
+
+  if (printBtn) {
+    printBtn.addEventListener('click', function () { window.print(); });
+  }
 })();
 </script>
 </body>
