@@ -11,8 +11,13 @@ if (empty($user_id)) {
 }
 
 // Only granted visits, newest first. checked_out_at is NULL while the member is still inside.
+$conn->query("SET time_zone = '+08:00'");
+
 $stmt = $conn->prepare("
-    SELECT id, checked_in_at, checked_out_at, method,
+    SELECT id,
+           DATE_FORMAT(checked_in_at, '%Y-%m-%dT%H:%i:%s+08:00') AS checked_in_at,
+           DATE_FORMAT(checked_out_at, '%Y-%m-%dT%H:%i:%s+08:00') AS checked_out_at,
+           method,
            TIMESTAMPDIFF(MINUTE, checked_in_at, checked_out_at) AS minutes_stayed
     FROM access_logs
     WHERE user_id = ? AND access_granted = 1

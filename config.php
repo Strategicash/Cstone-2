@@ -27,6 +27,11 @@ if ($conn->connect_error) {
 // 2. Set MySQL Timezone to Philippine Time (GMT+8) para sa NOW() at timestamps
 $conn->query("SET time_zone = '+08:00'");
 
+// ==========================================
+// XENDIT API CONFIGURATION
+// ==========================================
+define('XENDIT_SECRET_KEY', 'xnd_development_NB8K7g7Irbi6Au2srSNla8FMfmZ1RA816HFH0ETshkMh9V1mDFHnRRGZfHCBgeP');
+
 // One-time: message read tracking (for unread notifications)
 $__t = @$conn->query("SHOW TABLES LIKE 'messages'");
 if ($__t && $__t->num_rows > 0) {

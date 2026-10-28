@@ -76,10 +76,10 @@ if (strtotime($pay['expires_at']) < time()) {
         // Immediately sync local session context
         $_SESSION['tier'] = 'basic';
         
-        // Route the user out of premium interfaces with an clear context notice
+        // Route the user out of premium interfaces with a clear context notice
         $current_page = basename($_SERVER['PHP_SELF']);
-        if ($current_page !== 'billing.php' && $current_page !== 'logout.php') {
-            header('Location: billing.php?expired=1');
+        if ($current_page !== 'logout.php') {
+            header('Location: dashboard.php?expired=1');
             exit;
         }
         

@@ -15,7 +15,13 @@ $success = $_GET['success'] ?? '';
 <html lang="en">
 <head>
   <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="theme-color" content="#0a0a0a"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title" content="FitX"/>
+  <link rel="manifest" href="manifest.json"/>
+  <link rel="apple-touch-icon" href="icons/icon-180.png"/>
   <title>FitX Training Club — Sign In</title>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"/>
   <style>
@@ -105,6 +111,7 @@ $success = $_GET['success'] ?? '';
 
     @media (max-width: 480px) { nav { padding: 0 20px; } }
   </style>
+  <link rel="stylesheet" href="member-mobile.css"/>
 </head>
 <body>
 <div class="page-bg">

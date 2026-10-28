@@ -1,9 +1,12 @@
 <?php
 require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/../membership_helpers.php';
 require_once __DIR__ . '/guard.php';
 if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'admin') {
     header('Location: ../index.php'); exit;
 }
+
+ensure_membership_schema($conn);
 
 function payment_plan_days($description, $amount) {
     $d = strtolower((string)$description);
@@ -26,14 +29,14 @@ function payment_plan_label($days) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['payment_id'])) {
     $payment_id = (int)($_POST['payment_id'] ?? 0);
 
-    $stmt = $conn->prepare("SELECT id, user_id, description, amount FROM payments WHERE id = ? AND status = 'pending' LIMIT 1");
+    $stmt = $conn->prepare("SELECT id, user_id, description, amount, plan_id, plan_duration_days FROM payments WHERE id = ? AND status = 'pending' LIMIT 1");
     $stmt->bind_param("i", $payment_id);
     $stmt->execute();
     $payment = $stmt->get_result()->fetch_assoc();
     $stmt->close();
 
     if ($payment) {
-        $duration_days = payment_plan_days($payment['description'], (float)$payment['amount']);
+        $duration_days = membership_resolve_payment_days($conn, $payment, payment_plan_days($payment['description'], (float)$payment['amount']));
 
         $stmt = $conn->prepare("SELECT MAX(expires_at) AS current_expiry FROM payments WHERE user_id = ? AND status = 'paid'");
         $stmt->bind_param("i", $payment['user_id']);
@@ -51,7 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['payment_id'])) {
     exit;
 }
 
-$pending = $conn->query("SELECT p.id, p.description, p.amount, p.reference_number, p.proof_file, p.paid_at, u.full_name, u.email FROM payments p JOIN users u ON p.user_id = u.id WHERE p.status = 'pending' ORDER BY p.paid_at ASC");
+$pending = $conn->query("SELECT p.id, p.description, p.amount, p.reference_number, p.proof_file, p.paid_at, p.plan_id, p.plan_duration_days, u.full_name, u.email FROM payments p JOIN users u ON p.user_id = u.id WHERE p.status = 'pending' ORDER BY p.paid_at ASC");
 ?>
 <!DOCTYPE html>
 <html>
@@ -80,6 +83,7 @@ $pending = $conn->query("SELECT p.id, p.description, p.amount, p.reference_numbe
       $proof = (string)($p['proof_file'] ?? '');
       $proof_base = (strpos($proof, 'uploads/') === false) ? 'uploads/proofs/' . $proof : $proof;
       $proof_path = (strpos($proof_base, 'http') === 0) ? $proof_base : '../' . $proof_base;
+      $pending_days = membership_resolve_payment_days($conn, $p, payment_plan_days($p['description'], (float)$p['amount']));
     ?>
     <div class="card">
       <strong><?= htmlspecialchars($p['full_name']) ?></strong> (<?= htmlspecialchars($p['email']) ?>)<br>
@@ -93,7 +97,7 @@ $pending = $conn->query("SELECT p.id, p.description, p.amount, p.reference_numbe
 
       <form method="POST" style="margin-top:10px;">
         <input type="hidden" name="payment_id" value="<?= (int)$p['id'] ?>">
-        <span class="badge" title="Duration is set automatically from the member's purchased plan"><?= htmlspecialchars(payment_plan_label(payment_plan_days($p['description'], (float)$p['amount']))) ?></span>
+        <span class="badge" title="Duration is set automatically from the member's purchased plan"><?= htmlspecialchars(payment_plan_label($pending_days)) ?></span>
         <button type="submit">Approve</button>
       </form>
     </div>

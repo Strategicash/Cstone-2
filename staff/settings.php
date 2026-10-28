@@ -1,11 +1,19 @@
 <?php
 require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/../membership_helpers.php';
 require_once __DIR__ . '/guard.php';
 if (!isset($_SESSION['user_id'])) { header('Location: ../index.php'); exit; }
 if ($_SESSION['role'] !== 'admin') { header('Location: ../index.php'); exit; }
 $admin_name = $_SESSION['full_name'];
 $admin_id   = $_SESSION['user_id'];
 $success=''; $error='';
+
+if (empty($_SESSION['settings_csrf'])) {
+    $_SESSION['settings_csrf'] = bin2hex(random_bytes(32));
+}
+$settings_csrf = $_SESSION['settings_csrf'];
+
+ensure_membership_schema($conn);
 
 if ($_SERVER['REQUEST_METHOD']==='POST'&&isset($_POST['update_profile'])) {
     $nn=trim($_POST['full_name']??''); $ne=trim($_POST['email']??'');
@@ -30,16 +38,107 @@ if ($_SERVER['REQUEST_METHOD']==='POST'&&isset($_POST['change_password'])) {
 $conn->query("CREATE TABLE IF NOT EXISTS gym_settings (id INT AUTO_INCREMENT PRIMARY KEY, skey VARCHAR(100) NOT NULL UNIQUE, sval TEXT DEFAULT NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)");
 
 if ($_SERVER['REQUEST_METHOD']==='POST'&&isset($_POST['update_gym'])) {
-    $fields=['gym_name'=>trim($_POST['gym_name']??''),'gym_email'=>trim($_POST['gym_email']??''),'gym_phone'=>trim($_POST['gym_phone']??''),'gym_address'=>trim($_POST['gym_address']??''),'premium_price'=>trim($_POST['premium_price']??''),'gcash_number'=>trim($_POST['gcash_number']??''),'gcash_name'=>trim($_POST['gcash_name']??''),'bank_name'=>trim($_POST['bank_name']??''),'bank_account'=>trim($_POST['bank_account']??''),'bank_account_name'=>trim($_POST['bank_account_name']??'')];
-    foreach($fields as $k=>$v){$s=$conn->prepare("INSERT INTO gym_settings (skey,sval) VALUES (?,?) ON DUPLICATE KEY UPDATE sval=?"); $s->bind_param("sss",$k,$v,$v); $s->execute(); $s->close();}
-    $success='Gym settings saved successfully!';
+    $submitted_token = (string)($_POST['csrf_token'] ?? '');
+    if (!hash_equals($settings_csrf, $submitted_token)) {
+        $error = 'Invalid security token. Please reload the page and try again.';
+    }
+
+    if (!isset($_POST['monthly_price']) && isset($_POST['premium_price'])) {
+        $_POST['monthly_price'] = $_POST['premium_price'];
+    }
+
+    $priceKeys = membership_price_setting_keys();
+    $planLabels = membership_plan_labels();
+    $existingPrices = membership_current_prices($conn);
+    $planPrices = [];
+    foreach ($priceKeys as $days => $key) {
+        if (!array_key_exists($key, $_POST)) {
+            $planPrices[$days] = number_format((float)($existingPrices[$days] ?? 0), 2, '.', '');
+            continue;
+        }
+        $raw = trim((string)($_POST[$key] ?? ''));
+        if ($raw === '' || !is_numeric($raw) || (float)$raw < 0) {
+            $error = ($planLabels[$days] ?? ($days . '-day')) . ' price must be a valid non-negative number.';
+            break;
+        }
+        $planPrices[$days] = number_format((float)$raw, 2, '.', '');
+    }
+
+    if (!$error) {
+        $fields=['gym_name'=>trim($_POST['gym_name']??''),'gym_email'=>trim($_POST['gym_email']??''),'gym_phone'=>trim($_POST['gym_phone']??''),'gym_address'=>trim($_POST['gym_address']??''),'gcash_number'=>trim($_POST['gcash_number']??''),'gcash_name'=>trim($_POST['gcash_name']??''),'bank_name'=>trim($_POST['bank_name']??''),'bank_account'=>trim($_POST['bank_account']??''),'bank_account_name'=>trim($_POST['bank_account_name']??'')];
+        foreach ($planPrices as $days => $price) {
+            $fields[$priceKeys[$days]] = $price;
+        }
+        $fields['premium_price'] = $planPrices[30] ?? '0.00';
+
+        $conn->begin_transaction();
+        $saveOk = true;
+
+        foreach ($fields as $k => $v) {
+            if (!membership_set_setting($conn, $k, $v)) {
+                $saveOk = false;
+                break;
+            }
+        }
+
+        if ($saveOk) {
+            $saveOk = membership_apply_plan_prices($conn, $planPrices);
+        }
+        if ($saveOk) {
+            $saveOk = membership_sync_price_settings($conn, $planPrices);
+        }
+
+        if ($saveOk) {
+            $storedPrices = membership_current_prices($conn);
+            foreach ($planPrices as $days => $price) {
+                if (abs((float)($storedPrices[$days] ?? 0) - (float)$price) > 0.0001) {
+                    $saveOk = false;
+                    break;
+                }
+            }
+        }
+
+        if ($saveOk) {
+            $savedSettings = [];
+            $savedResult = $conn->query("SELECT skey, sval FROM gym_settings");
+            if ($savedResult) {
+                while ($savedRow = $savedResult->fetch_assoc()) {
+                    $savedSettings[$savedRow['skey']] = (string)$savedRow['sval'];
+                }
+                $savedResult->close();
+            } else {
+                $saveOk = false;
+            }
+            foreach ($fields as $k => $v) {
+                if (($savedSettings[$k] ?? null) !== (string)$v) {
+                    $saveOk = false;
+                    break;
+                }
+            }
+        }
+
+        if ($saveOk) {
+            $conn->commit();
+            $success='Gym settings and membership prices saved successfully!';
+        } else {
+            $conn->rollback();
+            $error='Could not save gym settings. No changes were applied.';
+        }
+    }
 }
 
 $r=$conn->query("SELECT skey,sval FROM gym_settings"); $rows=$r->fetch_all(MYSQLI_ASSOC); $r->close();
 $gs=[]; foreach($rows as $row) $gs[$row['skey']]=$row['sval'];
 
-// FIXED: Removed the ₱ and PHP tags from the default array value. This should be a clean number.
-$gs+=['gym_name'=>'FitX Training Club Gym','gym_email'=>'','gym_phone'=>'','gym_address'=>'','premium_price'=>'1500','gcash_number'=>'0917 123 4567','gcash_name'=>'FitX Training Club Gym','bank_name'=>'BDO','bank_account'=>'1234 5678 9012','bank_account_name'=>'FitX Training Club Gym'];
+$gs+=['gym_name'=>'FitX Training Club Gym','gym_email'=>'','gym_phone'=>'','gym_address'=>'','gcash_number'=>'0917 123 4567','gcash_name'=>'FitX Training Club Gym','bank_name'=>'BDO','bank_account'=>'1234 5678 9012','bank_account_name'=>'FitX Training Club Gym'];
+
+$currentPlanPrices = membership_current_prices($conn);
+foreach (membership_price_setting_keys() as $days => $key) {
+    $gs[$key] = array_key_exists($days, $currentPlanPrices)
+        ? number_format((float) $currentPlanPrices[$days], 2, '.', '')
+        : '';
+}
+$gs['premium_price'] = $gs['monthly_price'] ?? '';
 
 $r=$conn->prepare("SELECT full_name,email FROM users WHERE id=?"); $r->bind_param("i",$admin_id); $r->execute(); $ap=$r->get_result()->fetch_assoc(); $r->close();
 $r=$conn->query("SELECT COUNT(*) c FROM payments WHERE status='pending'"); $pending_payments=(int)$r->fetch_assoc()['c']; $r->close();
@@ -440,6 +539,7 @@ $conn->close();
           <div class="section-body">
             <form method="POST">
               <input type="hidden" name="update_gym" value="1"/>
+              <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($settings_csrf); ?>"/>
               <div class="form-stack">
                 <div class="sec-label">Basic Info</div>
                 <div class="form-grid">
@@ -462,16 +562,40 @@ $conn->close();
                 </div>
 
                 <div class="sec-label">Pricing</div>
-                <div class="form-grid">
+                <div class="info-box">These rates are served to the mobile app's Membership screen. The Monthly price is also used as the Premium price. Members can only read these prices — checkout always uses the server value.</div>
+                <?php if (!$currentPlanPrices): ?>
+                <div class="info-box">No membership prices are configured yet. Enter all five prices below and save to create the plans.</div>
+                <?php endif; ?>
+                <div class="form-grid three">
                   <div class="field">
-                    <label for="premium_price">Premium Monthly Price (₱)</label>
-                    <input type="number" id="premium_price" name="premium_price" value="<?= htmlspecialchars($gs['premium_price']) ?>" placeholder="1500" min="0"/>
-                    <div class="field-hint">Shown on billing and index page tier cards.</div>
+                    <label for="daily_price">Daily Pass Price (₱)</label>
+                    <input type="number" id="daily_price" name="daily_price" value="<?= htmlspecialchars($gs['daily_price']) ?>" min="0" step="0.01"/>
+                    <div class="field-hint">1 day access</div>
+                  </div>
+                  <div class="field">
+                    <label for="weekly_price">Weekly Price (₱)</label>
+                    <input type="number" id="weekly_price" name="weekly_price" value="<?= htmlspecialchars($gs['weekly_price']) ?>" min="0" step="0.01"/>
+                    <div class="field-hint">7 days access</div>
+                  </div>
+                  <div class="field">
+                    <label for="monthly_price">Monthly Price (₱)</label>
+                    <input type="number" id="monthly_price" name="monthly_price" value="<?= htmlspecialchars($gs['monthly_price']) ?>" min="0" step="0.01"/>
+                    <div class="field-hint">30 days access + Premium tier rate</div>
+                  </div>
+                  <div class="field">
+                    <label for="quarterly_price">3 Months Price (₱)</label>
+                    <input type="number" id="quarterly_price" name="quarterly_price" value="<?= htmlspecialchars($gs['quarterly_price']) ?>" min="0" step="0.01"/>
+                    <div class="field-hint">90 days access</div>
+                  </div>
+                  <div class="field">
+                    <label for="annual_price">Annual Price (₱)</label>
+                    <input type="number" id="annual_price" name="annual_price" value="<?= htmlspecialchars($gs['annual_price']) ?>" min="0" step="0.01"/>
+                    <div class="field-hint">365 days access</div>
                   </div>
                 </div>
 
                 <div class="sec-label">Payment Details</div>
-                <div class="info-box">These details are shown to members when choosing a payment method on the billing page.</div>
+                <div class="info-box">These details are shown to members on the mobile payment screen.</div>
                 <div class="form-grid three">
                   <div class="field">
                     <label for="gcash_number">GCash Number</label>
@@ -521,10 +645,10 @@ $conn->close();
                   <div class="club-note">Premium membership</div>
                 </div>
               </div>
-              <div class="kv"><span>Premium price</span><strong>₱<?= htmlspecialchars($gs['premium_price']) ?></strong></div>
+              <div class="kv"><span>Monthly price</span><strong><?= $gs['monthly_price'] !== '' ? '₱' . htmlspecialchars($gs['monthly_price']) : '—' ?></strong></div>
               <div class="kv"><span>GCash</span><strong><?= htmlspecialchars($gs['gcash_number']) ?></strong></div>
               <div class="kv"><span>Bank</span><strong><?= htmlspecialchars($gs['bank_name']) ?></strong></div>
-              <div class="mini-note">These details appear on the public site, billing, and payment pages.</div>
+              <div class="mini-note">These details appear on the public site and payment pages.</div>
             </div>
           </div>
         </aside>
@@ -625,7 +749,7 @@ $conn->close();
                 </div>
               </div>
               <div class="form-actions">
-                <button type="submit" class="btn-primary">Update Password</button>
+                <button type="submit" class="btn-primary">Update Password ahahahaha</button>
               </div>
             </form>
           </div>

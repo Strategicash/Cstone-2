@@ -1,9 +1,12 @@
 <?php
 require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/../membership_helpers.php';
 require_once __DIR__ . '/guard.php';
 if (!isset($_SESSION['user_id'])) { header('Location: ../index.php'); exit; }
 if (($_SESSION['role'] ?? '') !== 'admin') { header('Location: ../index.php'); exit; }
 $admin_name = $_SESSION['full_name'] ?? 'Admin';
+
+ensure_membership_schema($conn);
 
 function payment_plan_days($description, $amount) {
     $d = strtolower((string)$description);
@@ -26,14 +29,14 @@ function payment_plan_label($days) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['payment_id'])) {
     $payment_id = (int)($_POST['payment_id'] ?? 0);
 
-    $stmt = $conn->prepare("SELECT id, user_id, description, amount FROM payments WHERE id = ? AND status = 'pending' LIMIT 1");
+    $stmt = $conn->prepare("SELECT id, user_id, description, amount, plan_id, plan_duration_days FROM payments WHERE id = ? AND status = 'pending' LIMIT 1");
     $stmt->bind_param("i", $payment_id);
     $stmt->execute();
     $payment = $stmt->get_result()->fetch_assoc();
     $stmt->close();
 
     if ($payment) {
-        $duration_days = payment_plan_days($payment['description'], (float)$payment['amount']);
+        $duration_days = membership_resolve_payment_days($conn, $payment, payment_plan_days($payment['description'], (float)$payment['amount']));
 
         $stmt = $conn->prepare("SELECT MAX(expires_at) AS current_expiry FROM payments WHERE user_id = ? AND status = 'paid'");
         $stmt->bind_param("i", $payment['user_id']);
@@ -60,7 +63,7 @@ if ($filter === 'pending') $where = "p.status = 'pending'";
 
 $r = $conn->query("
     SELECT p.id AS payment_id, p.description, p.amount, p.status, p.paid_at,
-           p.proof_file, p.reference_number,
+           p.proof_file, p.reference_number, p.plan_id, p.plan_duration_days,
            u.id AS user_id, u.full_name, u.email, u.tier
     FROM payments p JOIN users u ON u.id = p.user_id
     WHERE $where ORDER BY (p.status='pending') DESC, p.paid_at DESC
@@ -757,7 +760,7 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
               $status_labels = ['paid' => 'Paid', 'pending' => 'Pending', 'failed' => 'Failed', 'refunded' => 'Refunded'];
               $status_label = $status_labels[$status_key] ?? ucfirst($status_key);
               $txn_label = 'TXN-' . str_pad((string)(int)$row['payment_id'], 5, '0', STR_PAD_LEFT);
-              $plan_days = payment_plan_days($row['description'], (float)$row['amount']);
+              $plan_days = membership_resolve_payment_days($conn, $row, payment_plan_days($row['description'], (float)$row['amount']));
               $date_iso = ($row['status'] === 'paid' && !empty($row['paid_at'])) ? date('Y-m-d', strtotime($row['paid_at'])) : '';
               $date_label = ($row['status'] === 'paid' && !empty($row['paid_at'])) ? date('M j, Y g:i A', strtotime($row['paid_at'])) : '';
             ?>

@@ -74,7 +74,13 @@ $conn->close();
 <html lang="en">
 <head>
   <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="theme-color" content="#0a0a0a"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title" content="FitX"/>
+  <link rel="manifest" href="manifest.json"/>
+  <link rel="apple-touch-icon" href="icons/icon-180.png"/>
   <title>FitX Training Club — Messages</title>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"/>
   <style>
@@ -143,6 +149,7 @@ $conn->close();
     .msg-notice strong { color: var(--green); }
     @media (max-width: 768px) { .sidebar { display: none; } .main { margin-left: 0; } .chat-sidebar { display: none; } .msg-notice { margin: 0 14px 12px; } }
   </style>
+  <link rel="stylesheet" href="member-mobile.css"/>
 </head>
 <body>
 <aside class="sidebar">
@@ -166,7 +173,6 @@ $conn->close();
     <?php endif; ?>
     <div class="nav-lbl">Account</div>
     <a href="profile.php" class="nav-item">⚙️ Profile</a>
-    <a href="billing.php" class="nav-item">💳 Billing</a>
   </nav>
   <div class="sidebar-foot"><a href="logout.php" class="nav-item">🚪 Log Out</a></div>
 </aside>

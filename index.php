@@ -13,6 +13,11 @@ if (isset($_SESSION['user_id'])) {
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <meta name="theme-color" content="#0a0a0a"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title" content="FitX"/>
+  <link rel="manifest" href="manifest.json"/>
+  <link rel="apple-touch-icon" href="icons/icon-180.png"/>
   <meta name="description" content="FitX Training Club - RFID gym access, membership tracking and a member app. Join today."/>
   <title>FitX Training Club</title>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
@@ -154,6 +159,8 @@ if (isset($_SESSION['user_id'])) {
     @media (max-width: 900px) {
       .nav-toggle { display: inline-flex; }
       .nav-btns { display: none; }
+      .logo { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
+      .foot-links a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
       .nav-links {
         position: fixed; left: 0; right: 0; top: calc(var(--nav-h) + env(safe-area-inset-top));
         flex-direction: column; gap: 2px; margin: 0; padding: 12px max(20px, env(safe-area-inset-left)) 20px;

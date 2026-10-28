@@ -1,0 +1,273 @@
+/* Member-facing mobile / iOS polish */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.main {
+  min-width: 0;
+}
+
+.sidebar {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.topbar {
+  height: auto;
+  min-height: 52px;
+  padding-top: env(safe-area-inset-top);
+  padding-left: max(28px, env(safe-area-inset-left));
+  padding-right: max(28px, env(safe-area-inset-right));
+}
+
+.content {
+  padding-left: max(28px, env(safe-area-inset-left));
+  padding-right: max(28px, env(safe-area-inset-right));
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+}
+
+.ph-grid {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.ph-name,
+.ph-meta,
+.profile-name,
+.profile-email,
+.user-name,
+.coach-name,
+.convo-name,
+.chat-name,
+.msg-preview-body,
+.plan-mini-title,
+.page-title {
+  overflow-wrap: anywhere;
+}
+
+.profile-top > div:last-child {
+  min-width: 0;
+}
+
+img,
+svg {
+  max-width: 100%;
+}
+
+/* Login / register shell */
+.page-bg {
+  background-attachment: scroll;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.page-bg nav {
+  height: auto;
+  min-height: 60px;
+  padding-top: env(safe-area-inset-top);
+  padding-left: max(48px, env(safe-area-inset-left));
+  padding-right: max(48px, env(safe-area-inset-right));
+}
+
+.form-wrap {
+  padding-bottom: calc(40px + env(safe-area-inset-bottom));
+}
+
+.chat-input {
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  padding-left: max(20px, env(safe-area-inset-left));
+  padding-right: max(20px, env(safe-area-inset-right));
+}
+
+.main:has(> .chat-wrap) {
+  min-height: 0;
+}
+
+@supports (height: 100dvh) {
+  .main:has(> .chat-wrap) {
+    height: 100dvh;
+  }
+}
+
+@media (max-width: 1024px) {
+  input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+    min-height: 44px;
+  }
+
+  .nav-item,
+  .filter-btn,
+  .btn-sm,
+  .btn-log,
+  .btn-log-big,
+  .btn-save,
+  .btn-danger,
+  .btn-send,
+  .btn-current,
+  .btn-upgrade,
+  .btn-renew,
+  .btn-confirm-now,
+  .btn-cancel-pay,
+  .log-btn,
+  .btn-submit,
+  .payment-opt,
+  .pay-opt,
+  .ca,
+  .logo,
+  .nav-link,
+  .auth-switch a {
+    min-height: 44px;
+  }
+
+  .filter-btn,
+  .btn-sm,
+  .btn-log-big,
+  .btn-submit,
+  .log-btn,
+  .ca {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .logo,
+  .nav-link {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .logo {
+    gap: 4px;
+  }
+
+  .auth-switch a {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .nav-link a,
+  .auth-switch a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .card a[href="body_metrics.php"] {
+    display: inline-block;
+    padding: 16px 0;
+    margin: -16px 0;
+  }
+
+  .ch a[href="my_plan.php"],
+  .ch a[href="messages.php"] {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .stats-row > *,
+  .stat-top > *,
+  .g2 > *,
+  .g3 > *,
+  .g32 > *,
+  .r2 > *,
+  .layout > *,
+  .tier-cards > *,
+  .week-stats > *,
+  .macro-grid > *,
+  .ph-grid > * {
+    min-width: 0;
+  }
+
+  table {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  table th,
+  table td {
+    white-space: nowrap;
+    padding-right: 12px;
+  }
+
+  table th:last-child,
+  table td:last-child {
+    padding-right: 0;
+  }
+
+  .g32 table th,
+  .g32 table td {
+    white-space: normal;
+    padding-right: 8px;
+  }
+
+  .g32 table th:last-child,
+  .g32 table td:last-child {
+    padding-right: 0;
+  }
+}
+
+@media (max-width: 768px) {
+  .topbar {
+    padding-left: max(20px, env(safe-area-inset-left));
+    padding-right: max(20px, env(safe-area-inset-right));
+  }
+
+  .content {
+    padding-left: max(20px, env(safe-area-inset-left));
+    padding-right: max(20px, env(safe-area-inset-right));
+  }
+
+  .stats-row,
+  .stat-top {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .page-bg nav {
+    padding-left: max(20px, env(safe-area-inset-left));
+    padding-right: max(20px, env(safe-area-inset-right));
+  }
+
+  .day-row {
+    grid-template-columns: 36px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .day-info {
+    grid-column: 2;
+  }
+
+  .day-right {
+    grid-column: 2;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    margin-top: 6px;
+  }
+
+  .day-name,
+  .day-exercises {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .day-tags {
+    justify-content: flex-start;
+  }
+}

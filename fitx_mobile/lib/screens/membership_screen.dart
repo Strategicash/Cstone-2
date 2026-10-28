@@ -1,14 +1,14 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 
+import '../config/api_client.dart';
 import '../models/user_metrics.dart';
 import '../theme/app_theme.dart';
 import '../widgets/membership_card.dart';
 import '../widgets/membership_plans_carousel.dart';
 import '../widgets/renewal_reminder_banner.dart';
-import '../widgets/submit_payment_sheet.dart';
 import 'payments_screen.dart';
 
 /// Membership & Rates page — current membership summary on top,
@@ -25,16 +25,8 @@ class MembershipScreen extends StatefulWidget {
 class _MembershipScreenState extends State<MembershipScreen> {
   List<MembershipPlan> _plans = const [];
   bool _isLoading = true;
-  bool _usingFallback = false;
-
-  /// Local default rates shown when the device is offline or the backend is unreachable.
-  static const List<MembershipPlan> _fallbackPlans = [
-    MembershipPlan(id: -1, planName: 'Daily Pass', durationDays: 1, price: 100),
-    MembershipPlan(id: -2, planName: 'Weekly', durationDays: 7, price: 500),
-    MembershipPlan(id: -3, planName: 'Monthly', durationDays: 30, price: 1500),
-    MembershipPlan(id: -4, planName: '3 Months', durationDays: 90, price: 4000),
-    MembershipPlan(id: -5, planName: 'Annual', durationDays: 365, price: 15000),
-  ];
+  bool _isCreatingPayment = false;
+  String? _error;
 
   @override
   void initState() {
@@ -42,49 +34,45 @@ class _MembershipScreenState extends State<MembershipScreen> {
     _fetchPlans();
   }
 
-  Future<List<MembershipPlan>?> _getPlans(String baseUrl) async {
-    final uri = Uri.parse('$baseUrl/api_get_membership_plans.php');
-    final response = await http.get(uri).timeout(const Duration(seconds: 8));
-    if (response.statusCode != 200) return null;
-    final data = jsonDecode(response.body);
-    if (data is! Map || data['success'] != true || data['plans'] is! List) {
+  Future<List<MembershipPlan>?> _getPlans() async {
+    try {
+      final response = await ApiClient.get(
+        'api_get_membership_plans.php',
+        timeout: const Duration(seconds: 8),
+      );
+      if (response.statusCode != 200) return null;
+      final data = jsonDecode(response.body);
+      if (data is! Map || data['success'] != true || data['plans'] is! List) {
+        return null;
+      }
+      return (data['plans'] as List)
+          .whereType<Map<String, dynamic>>()
+          .map(MembershipPlan.fromJson)
+          .toList();
+    } catch (_) {
       return null;
     }
-    return (data['plans'] as List)
-        .whereType<Map<String, dynamic>>()
-        .map(MembershipPlan.fromJson)
-        .toList();
   }
 
   Future<void> _fetchPlans() async {
     setState(() {
       _isLoading = true;
-      _usingFallback = false;
+      _error = null;
     });
 
-    List<MembershipPlan>? plans;
-    for (final baseUrl in [
-      MembershipPlansCarousel.primaryBaseUrl,
-      MembershipPlansCarousel.emulatorBaseUrl,
-    ]) {
-      try {
-        plans = await _getPlans(baseUrl);
-        if (plans != null && plans.isNotEmpty) break;
-        plans = null;
-      } catch (_) {
-        plans = null;
-      }
-    }
+    final plans = await _getPlans();
 
     if (!mounted) return;
     setState(() {
       _isLoading = false;
-      if (plans != null && plans.isNotEmpty) {
+      if (plans != null) {
         _plans = plans;
-        _usingFallback = false;
+        _error = plans.isEmpty
+            ? 'No membership plans are available right now.'
+            : null;
       } else {
-        _plans = _fallbackPlans;
-        _usingFallback = true;
+        _plans = const [];
+        _error = 'Unable to load membership plans. Check your connection and try again.';
       }
     });
   }
@@ -92,21 +80,85 @@ class _MembershipScreenState extends State<MembershipScreen> {
   void _openPayments() {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) =>
-            PaymentsScreen(userId: widget.metrics.userId ?? 0),
+        builder: (_) => PaymentsScreen(userId: widget.metrics.userId ?? 0),
       ),
     );
   }
 
-  /// Opens checkout directly over this screen with the plan pre-filled.
-  /// No navigation — PaymentsScreen stays strictly a history view.
-  void _choosePlan(MembershipPlan plan) {
-    showSubmitPaymentSheet(
-      context,
-      userId: widget.metrics.userId ?? 0,
-      selectedPlan: plan,
-      onSaved: _fetchPlans,
-    );
+  /// Creates a Xendit invoice for the selected plan, then opens the hosted
+  /// checkout page so the member can pay via GCash, Maya, QR Ph, or card.
+  Future<void> _choosePlan(MembershipPlan plan) async {
+    if (_isCreatingPayment) return;
+
+    final userId = widget.metrics.userId ?? 0;
+    if (userId <= 0) {
+      _showPaymentError(
+        'Unable to identify your account. Please sign in again.',
+      );
+      return;
+    }
+
+    setState(() => _isCreatingPayment = true);
+
+    try {
+      final response = await ApiClient.post('api_create_payment.php', {
+        'user_id': userId,
+        'plan_name': plan.planName,
+        'amount': plan.price,
+      }, timeout: const Duration(seconds: 40));
+
+      Map<String, dynamic>? data;
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          data = decoded;
+        }
+      } catch (_) {
+        data = null;
+      }
+
+      final invoiceUrl = data?['invoice_url']?.toString();
+      if (response.statusCode == 200 &&
+          data?['status'] == 'success' &&
+          invoiceUrl != null &&
+          invoiceUrl.isNotEmpty) {
+        var opened = false;
+        try {
+          opened = await launchUrl(
+            Uri.parse(invoiceUrl),
+            mode: LaunchMode.externalApplication,
+          );
+        } catch (_) {
+          opened = false;
+        }
+        if (!mounted) return;
+        if (!opened) {
+          _showPaymentError('Could not open the Xendit payment page.');
+        }
+        return;
+      }
+
+      if (!mounted) return;
+      _showPaymentError(
+        data?['message']?.toString() ??
+            'Unable to create the payment. Please try again.',
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _showPaymentError(
+        'Could not connect to the payment server. Please try again.',
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isCreatingPayment = false);
+      }
+    }
+  }
+
+  void _showPaymentError(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -150,7 +202,7 @@ class _MembershipScreenState extends State<MembershipScreen> {
                   style: Theme.of(context).textTheme.titleMedium
                       ?.copyWith(fontWeight: FontWeight.bold),
                 ),
-                if (_usingFallback && !_isLoading)
+                if (_error != null && !_isLoading)
                   TextButton.icon(
                     onPressed: _fetchPlans,
                     style: TextButton.styleFrom(
@@ -158,23 +210,14 @@ class _MembershipScreenState extends State<MembershipScreen> {
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-                    icon: const Icon(Icons.wifi_off_outlined, size: 14),
+                    icon: const Icon(Icons.refresh, size: 14),
                     label: const Text('Retry'),
                   ),
               ],
             ),
-            if (_usingFallback && !_isLoading) ...[
-              const SizedBox(height: 4),
-              Text(
-                'Offline — showing cached rates',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
             const SizedBox(height: 12),
 
-            // 4. Dynamic plan list.
+            // 4. Dynamic plan list — prices always come from the server.
             if (_isLoading)
               ...List.generate(
                 3,
@@ -183,6 +226,8 @@ class _MembershipScreenState extends State<MembershipScreen> {
                   child: _PlanCardSkeleton(),
                 ),
               )
+            else if (_error != null)
+              _PlanLoadError(message: _error!, onRetry: _fetchPlans)
             else
               ..._plans.map(
                 (plan) => Padding(
@@ -266,6 +311,49 @@ class _PlanRateCard extends StatelessWidget {
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown when the server rates cannot be loaded. No local fallback prices
+/// are displayed so the app never quotes an outdated amount.
+class _PlanLoadError extends StatelessWidget {
+  const _PlanLoadError({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            Icon(
+              Icons.cloud_off_outlined,
+              size: 36,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Try again'),
             ),
           ],
         ),

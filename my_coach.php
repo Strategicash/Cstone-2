@@ -88,7 +88,13 @@ $day_short = ['Monday'=>'Mon','Tuesday'=>'Tue','Wednesday'=>'Wed','Thursday'=>'T
 <html lang="en">
 <head>
   <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="theme-color" content="#0a0a0a"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title" content="FitX"/>
+  <link rel="manifest" href="manifest.json"/>
+  <link rel="apple-touch-icon" href="icons/icon-180.png"/>
   <title>FitX Training Club — My Coach</title>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"/>
   <style>
@@ -169,6 +175,7 @@ $day_short = ['Monday'=>'Mon','Tuesday'=>'Tue','Wednesday'=>'Wed','Thursday'=>'T
     @media (max-width:900px) { .g2 { grid-template-columns:1fr; } .schedule-week { grid-template-columns:repeat(4,1fr); } }
     @media (max-width:768px) { .sidebar { display:none; } .main { margin-left:0; } }
   </style>
+  <link rel="stylesheet" href="member-mobile.css"/>
 </head>
 <body>
 <aside class="sidebar">
@@ -189,8 +196,7 @@ $day_short = ['Monday'=>'Mon','Tuesday'=>'Tue','Wednesday'=>'Wed','Thursday'=>'T
     <a href="my_plan.php"  class="nav-item">📋 My Plan</a>
     <a href="messages.php" class="nav-item">💬 Messages</a>
     <div class="nav-lbl">Account</div>
-    <a href="profile.php"  class="nav-item">⚙️ Profile</a>
-    <a href="billing.php"  class="nav-item">💳 Billing</a>
+    <a href="profile.php" class="nav-item">⚙️ Profile</a>
   </nav>
   <div class="sidebar-foot"><a href="logout.php" class="nav-item">🚪 Log Out</a></div>
 </aside>

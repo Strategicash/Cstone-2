@@ -72,12 +72,13 @@ Future<void> showSubmitPaymentSheet(
               ),
               const SizedBox(height: 20),
 
-              // Amount
+              // Amount — locked when a server-priced plan is selected.
               _FormFieldLabel(text: 'Amount (₱) *'),
               TextField(
                 controller: amountController,
+                readOnly: selectedPlan != null,
                 decoration: InputDecoration(
-                  hintText: 'e.g. 1500.00',
+                  hintText: 'Enter amount',
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
@@ -86,11 +87,24 @@ Future<void> showSubmitPaymentSheet(
                     vertical: 12,
                   ),
                   prefixText: '₱ ',
+                  suffixIcon: selectedPlan != null
+                      ? const Icon(Icons.lock_outline, size: 18)
+                      : null,
                 ),
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
               ),
+              if (selectedPlan != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+                  child: Text(
+                    'Price is set by the gym from your selected plan and cannot be edited.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
               const SizedBox(height: 12),
 
               // Payment Method
@@ -289,9 +303,8 @@ Future<void> showSubmitPaymentSheet(
                   onPressed: (isLoading || referenceNumber.trim().isEmpty)
                       ? null
                       : () async {
-                          final amount = double.tryParse(
-                            amountController.text.trim(),
-                          );
+                          final amount = selectedPlan?.price ??
+                              double.tryParse(amountController.text.trim());
                           if (amount == null || amount <= 0) {
                             setModalState(
                               () =>
@@ -332,8 +345,18 @@ Future<void> showSubmitPaymentSheet(
                                 request.fields['user_id'] = userId.toString();
                                 request.fields['description'] =
                                     buildDescription(selectedMethod);
-                                request.fields['amount'] = amount.toString();
                                 request.fields['reference_number'] = refNumber;
+                                request.fields['payment_method'] =
+                                    selectedMethod;
+
+                                if (selectedPlan != null) {
+                                  // Server resolves the price and duration
+                                  // from this plan id.
+                                  request.fields['plan_id'] =
+                                      selectedPlan.id.toString();
+                                } else {
+                                  request.fields['amount'] = amount.toString();
+                                }
 
                                 if (pickedImage != null) {
                                   final file =

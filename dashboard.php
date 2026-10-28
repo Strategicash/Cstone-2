@@ -3,6 +3,8 @@ require_once 'config.php';
 if (!isset($_SESSION['user_id'])) { header('Location: index.php'); exit; }
 if ($_SESSION['role'] !== 'member') { header('Location: index.php'); exit; }
 
+require_once 'check_expiry.php';
+
 $user_id   = $_SESSION['user_id'];
 $full_name = $_SESSION['full_name'];
 $tier      = $_SESSION['tier'];
@@ -95,7 +97,13 @@ function mtag($m) {
 <html lang="en">
 <head>
   <meta charset="UTF-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="theme-color" content="#0a0a0a"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title" content="FitX"/>
+  <link rel="manifest" href="manifest.json"/>
+  <link rel="apple-touch-icon" href="icons/icon-180.png"/>
   <title>FitX Training Club — Dashboard</title>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"/>
   <style>
@@ -180,6 +188,7 @@ function mtag($m) {
     @media (max-width: 1100px) { .stats-row { grid-template-columns: 1fr 1fr; } .g32 { grid-template-columns: 1fr; } }
     @media (max-width: 768px) { .sidebar { display: none; } .main { margin-left: 0; } .g2 { grid-template-columns: 1fr; } }
   </style>
+  <link rel="stylesheet" href="member-mobile.css"/>
 </head>
 <body>
 <aside class="sidebar">
@@ -203,7 +212,6 @@ function mtag($m) {
     <?php endif; ?>
     <div class="nav-lbl">Account</div>
     <a href="profile.php" class="nav-item">⚙️ Profile</a>
-    <a href="billing.php" class="nav-item">💳 Billing</a>
   </nav>
   <div class="sidebar-foot">
     <a href="logout.php" class="nav-item">🚪 Log Out</a>
@@ -213,7 +221,6 @@ function mtag($m) {
 <main class="main">
   <div class="topbar">
     <div class="page-title">Dashboard</div>
-    <a href="billing.php" class="btn-sm">Manage Premium</a>
   </div>
 
   <div class="content">
@@ -236,6 +243,11 @@ function mtag($m) {
     <?php if (isset($_GET['error'])): ?>
     <div style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.2);color:#ef4444;font-size:12px;padding:9px 14px;border-radius:6px;margin-bottom:16px;">
       <?= htmlspecialchars($_GET['error']) ?>
+    </div>
+    <?php endif; ?>
+    <?php if (isset($_GET['expired'])): ?>
+    <div style="background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.3);color:#f59e0b;font-size:12px;padding:9px 14px;border-radius:6px;margin-bottom:16px;">
+      Your Premium membership has expired. You are now on Basic access.
     </div>
     <?php endif; ?>
 
@@ -263,18 +275,18 @@ function mtag($m) {
         </div>
         <div style="font-size:10px;color:var(--sub);margin-top:4px;">Update metrics →</div>
       </a>
-      <a href="billing.php" class="stat-card" style="text-decoration:none;display:block;transition:border-color 0.15s;" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
+      <div class="stat-card">
         <div class="lbl">Tier</div>
         <div class="val" style="font-size:16px;color:var(--<?= $tier==='premium' ? 'accent' : 'sub' ?>)"><?= ucfirst($tier) ?></div>
         <div class="note"><?= $tier==='premium' ? 'Coaching active' : 'Basic access' ?></div>
-        <div style="font-size:10px;color:var(--sub);margin-top:4px;">Manage billing →</div>
-      </a>
-      <a href="<?= $tier==='premium' ? 'my_plan.php' : 'billing.php' ?>" class="stat-card" style="text-decoration:none;display:block;transition:border-color 0.15s;" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
+        <div style="font-size:10px;color:var(--sub);margin-top:4px;">Membership status</div>
+      </div>
+      <div class="stat-card">
         <div class="lbl">Coach Plan</div>
         <div class="val" style="font-size:16px;color:var(--<?= $plan ? 'green' : 'sub' ?>)"><?= $plan ? 'Active' : 'None' ?></div>
-        <div class="note"><?= $plan ? htmlspecialchars($plan['plan_name']) : ($tier==='basic' ? 'Upgrade for coaching' : 'Not assigned yet') ?></div>
-        <div style="font-size:10px;color:var(--sub);margin-top:4px;"><?= $plan ? 'View plan →' : 'Learn more →' ?></div>
-      </a>
+        <div class="note"><?= $plan ? htmlspecialchars($plan['plan_name']) : ($tier==='basic' ? 'Premium feature' : 'Not assigned yet') ?></div>
+        <div style="font-size:10px;color:var(--sub);margin-top:4px;">Plan status</div>
+      </div>
     </div>
 
     <div class="g32">
@@ -341,7 +353,7 @@ function mtag($m) {
           <?php elseif ($tier === 'premium'): ?>
             <p style="font-size:12px;color:var(--sub);">Coach will be assigned to you soon.</p>
           <?php else: ?>
-            <p style="font-size:12px;color:var(--sub);">Upgrade to <a href="billing.php" style="color:var(--accent);font-weight:600;">Premium</a> to get an assigned coach.</p>
+            <p style="font-size:12px;color:var(--sub);">Premium membership and upgrades are managed in the mobile app.</p>
           <?php endif; ?>
         </div>
 

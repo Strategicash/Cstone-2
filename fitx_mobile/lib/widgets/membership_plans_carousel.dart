@@ -61,8 +61,8 @@ String planDurationLabel(int days) =>
 /// Dynamic membership-plans carousel for the dashboard header.
 ///
 /// Fetches active plans from the backend and renders them as a swipeable
-/// [PageView] with a dot indicator. Shows skeleton cards while loading and
-/// falls back to a hardcoded plan list when the network is unreachable.
+/// [PageView] with a dot indicator. Shows skeleton cards while loading; if the
+/// server cannot be reached it shows a retry state instead of stale rates.
 class MembershipPlansCarousel extends StatefulWidget {
   const MembershipPlansCarousel({super.key, this.metrics});
 
@@ -90,28 +90,8 @@ class _MembershipPlansCarouselState extends State<MembershipPlansCarousel> {
 
   List<MembershipPlan> _plans = const [];
   bool _isLoading = true;
-  bool _usingFallback = false;
+  String? _error;
   int _currentIndex = 0;
-
-  /// Hardcoded fallback shown when the backend is unreachable.
-  /// Mirrors the seeded `membership_plans` rows.
-  static const List<MembershipPlan> _fallbackPlans = [
-    MembershipPlan(id: -1, planName: 'Daily Pass', durationDays: 1, price: 100),
-    MembershipPlan(id: -2, planName: 'Weekly', durationDays: 7, price: 500),
-    MembershipPlan(
-      id: -3,
-      planName: 'Monthly',
-      durationDays: 30,
-      price: 1500,
-    ),
-    MembershipPlan(id: -4, planName: '3 Months', durationDays: 90, price: 4000),
-    MembershipPlan(
-      id: -5,
-      planName: 'Annual',
-      durationDays: 365,
-      price: 15000,
-    ),
-  ];
 
   @override
   void initState() {
@@ -145,14 +125,13 @@ class _MembershipPlansCarouselState extends State<MembershipPlansCarousel> {
   Future<void> _fetchPlans() async {
     setState(() {
       _isLoading = true;
-      _usingFallback = false;
+      _error = null;
     });
 
     // ApiClient tries each base URL in turn (LAN host, then emulator alias).
     List<MembershipPlan>? plans;
     try {
       plans = await _getPlans();
-      if (plans != null && plans.isEmpty) plans = null;
     } catch (_) {
       plans = null;
     }
@@ -160,14 +139,16 @@ class _MembershipPlansCarouselState extends State<MembershipPlansCarousel> {
     if (!mounted) return;
     setState(() {
       _isLoading = false;
+      _currentIndex = 0;
       if (plans != null && plans.isNotEmpty) {
         _plans = plans;
-        _usingFallback = false;
+        _error = null;
       } else {
-        _plans = _fallbackPlans;
-        _usingFallback = true;
+        _plans = const [];
+        _error = plans == null
+            ? 'Unable to load plans. Check your connection.'
+            : 'No membership plans are available right now.';
       }
-      _currentIndex = 0;
     });
   }
 
@@ -318,6 +299,8 @@ class _MembershipPlansCarouselState extends State<MembershipPlansCarousel> {
         const SizedBox(height: 8),
         if (_isLoading)
           const _CarouselLoading()
+        else if (_error != null)
+          _CarouselError(message: _error!, onRetry: _fetchPlans)
         else ...[
           SizedBox(
             height: 200,
@@ -363,37 +346,52 @@ class _MembershipPlansCarouselState extends State<MembershipPlansCarousel> {
               }),
             ),
           ),
-          if (_usingFallback) ...[
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.wifi_off_outlined,
-                  size: 14,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  'Offline — showing cached plans',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                TextButton(
-                  onPressed: _fetchPlans,
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: const Text('Retry'),
-                ),
-              ],
-            ),
-          ],
         ],
       ],
+    );
+  }
+}
+
+/// Shown when server rates cannot be loaded. The app intentionally does not
+/// fall back to hardcoded prices.
+class _CarouselError extends StatelessWidget {
+  const _CarouselError({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: theme.dividerColor),
+      ),
+      child: Column(
+        children: [
+          Icon(
+            Icons.cloud_off_outlined,
+            size: 32,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          TextButton(
+            onPressed: onRetry,
+            child: const Text('Retry'),
+          ),
+        ],
+      ),
     );
   }
 }
