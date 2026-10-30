@@ -749,7 +749,7 @@ $conn->close();
                 </div>
               </div>
               <div class="form-actions">
-                <button type="submit" class="btn-primary">Update Password ahahahaha</button>
+                <button type="submit" class="btn-primary">Update Password</button>
               </div>
             </form>
           </div>

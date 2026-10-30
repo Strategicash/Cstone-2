@@ -18,7 +18,7 @@ if (isset($_SESSION['user_id'])) {
   <meta name="apple-mobile-web-app-title" content="FitX"/>
   <link rel="manifest" href="manifest.json"/>
   <link rel="apple-touch-icon" href="icons/icon-180.png"/>
-  <meta name="description" content="FitX Training Club - RFID gym access, membership tracking and a member app. Join today."/>
+  <meta name="description" content="FitX Training Club - RFID tap-in access, membership tiers and mobile app integration."/>
   <title>FitX Training Club</title>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
   <style>
@@ -51,8 +51,6 @@ if (isset($_SESSION['user_id'])) {
     .nav-links { display: flex; gap: 6px; margin-left: auto; list-style: none; }
     .nav-links a { display: block; padding: 8px 14px; border-radius: 8px; font-size: 14px; font-weight: 600; color: rgba(255,255,255,0.7); text-decoration: none; transition: color .15s, background .15s; }
     .nav-links a:hover { color: #fff; background: rgba(255,255,255,0.06); }
-    .nav-btns { display: flex; gap: 10px; }
-    .nav-menu-btns { display: none; }
     .nav-toggle { display: none; margin-left: auto; width: 44px; height: 44px; align-items: center; justify-content: center; border-radius: 10px; border: 1px solid rgba(255,255,255,0.15); background: transparent; color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 
     .btn-outline, .btn-filled { padding: 9px 20px; border-radius: 8px; font-family: var(--font); font-size: 13px; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: all .15s; white-space: nowrap; }
@@ -158,7 +156,6 @@ if (isset($_SESSION['user_id'])) {
     /* ---------- NAV COLLAPSES (phones + iPad portrait) ---------- */
     @media (max-width: 900px) {
       .nav-toggle { display: inline-flex; }
-      .nav-btns { display: none; }
       .logo { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
       .foot-links a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
       .nav-links {
@@ -171,8 +168,6 @@ if (isset($_SESSION['user_id'])) {
       }
       .nav.open .nav-links { transform: none; opacity: 1; visibility: visible; transition: opacity .18s ease, transform .18s ease, visibility 0s; }
       .nav-links a { padding: 14px 12px; font-size: 16px; min-height: 48px; }
-      .nav-menu-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding-top: 12px; }
-      .nav-menu-btns a { padding: 14px; font-size: 15px; }
       .about { grid-template-columns: 1fr; }
       .contact { grid-template-columns: minmax(0, 1fr); }
       .map { min-height: 0; height: 280px; aspect-ratio: auto; width: 100%; }
@@ -213,16 +208,7 @@ if (isset($_SESSION['user_id'])) {
       <li><a href="#gallery">Gallery</a></li>
       <li><a href="#plans">Plans</a></li>
       <li><a href="#contact">Contact</a></li>
-      <li class="nav-menu-btns">
-        <a href="login_page.php" class="btn-outline">Sign In</a>
-        <a href="register_page.php" class="btn-filled">Join Now</a>
-      </li>
     </ul>
-
-    <div class="nav-btns">
-      <a href="login_page.php" class="btn-outline">Sign In</a>
-      <a href="register_page.php" class="btn-filled">Join Now</a>
-    </div>
   </div>
 </header>
 
@@ -238,8 +224,8 @@ if (isset($_SESSION['user_id'])) {
       Walk in with a single RFID tap, keep track of every visit, and manage your membership from your phone. FitX Training Club makes training simple.
     </p>
     <div class="hero-btns">
-      <a href="register_page.php" class="btn-hero-primary">Become a Member</a>
-      <a href="#plans" class="btn-hero-secondary">See Plans</a>
+      <a href="#plans" class="btn-hero-primary">View Membership Plans</a>
+      <a href="#contact" class="btn-hero-secondary">Visit the Club</a>
     </div>
     <div class="hero-chips">
       <span class="chip"><i></i>RFID tap-in access</span>
@@ -341,7 +327,7 @@ if (isset($_SESSION['user_id'])) {
           <li>RFID card entry</li>
           <li>Member app &amp; visit history</li>
         </ul>
-        <a href="register_page.php" class="btn-outline">Choose Monthly</a>
+        <a href="#contact" class="btn-outline">Ask About Monthly</a>
       </div>
 
       <div class="plan pop">
@@ -355,7 +341,7 @@ if (isset($_SESSION['user_id'])) {
           <li>Member app &amp; visit history</li>
           <li>Discounted rate</li>
         </ul>
-        <a href="register_page.php" class="btn-filled">Choose Quarterly</a>
+        <a href="#contact" class="btn-filled">Ask About Quarterly</a>
       </div>
 
       <div class="plan">
@@ -368,7 +354,7 @@ if (isset($_SESSION['user_id'])) {
           <li>Member app &amp; visit history</li>
           <li>Lowest rate per month</li>
         </ul>
-        <a href="register_page.php" class="btn-outline">Choose Annual</a>
+        <a href="#contact" class="btn-outline">Ask About Annual</a>
       </div>
     </div>
     <p class="plans-foot">Prices are for illustration. Ask the front desk for the latest rates and promos.</p>
@@ -422,10 +408,10 @@ if (isset($_SESSION['user_id'])) {
 <!-- ================= CTA ================= -->
 <section class="cta">
   <h2 class="h2">Ready to start training?</h2>
-  <p class="lead">Create your member account in a minute and get your card at the front desk.</p>
+  <p class="lead">Membership sign-up and sign-in are handled exclusively in the FitX mobile app. Get your RFID card at the front desk, then tap in and train.</p>
   <div class="hero-btns">
-    <a href="register_page.php" class="btn-hero-primary">Join FitX Today</a>
-    <a href="login_page.php" class="btn-hero-secondary">I already have an account</a>
+    <a href="#plans" class="btn-hero-primary">View Membership Plans</a>
+    <a href="#contact" class="btn-hero-secondary">Contact Us</a>
   </div>
 </section>
 
@@ -436,9 +422,9 @@ if (isset($_SESSION['user_id'])) {
     <div>&copy; <?= date('Y') ?> FitX Training Club. All rights reserved.</div>
     <div class="foot-links">
       <a href="#about">About</a>
+      <a href="#features">Why FitX</a>
       <a href="#plans">Plans</a>
       <a href="#contact">Contact</a>
-      <a href="login_page.php">Member Sign In</a>
     </div>
   </div>
 </footer>
