@@ -198,7 +198,8 @@ function membership_apply_plan_prices(mysqli $conn, array $prices): bool
             $stmt->close();
             return false;
         }
-        $existing = $stmt->get_result()->fetch_assoc();
+        $stmt->bind_result($_existing_id);
+        $existing = $stmt->fetch() ? ['id' => $_existing_id] : null;
         $stmt->close();
 
         if ($existing) {
@@ -265,8 +266,9 @@ function membership_plan_duration_by_id(mysqli $conn, int $planId): ?int
     }
     $stmt->bind_param("i", $planId);
     $stmt->execute();
-    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->bind_result($_duration);
+    $found = $stmt->fetch();
     $stmt->close();
 
-    return $row ? (int) $row['duration_days'] : null;
+    return $found ? (int) $_duration : null;
 }

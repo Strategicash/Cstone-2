@@ -103,8 +103,7 @@ class _MembershipScreenState extends State<MembershipScreen> {
     try {
       final response = await ApiClient.post('api_create_payment.php', {
         'user_id': userId,
-        'plan_name': plan.planName,
-        'amount': plan.price,
+        'plan_id': plan.id,
       }, timeout: const Duration(seconds: 40));
 
       Map<String, dynamic>? data;

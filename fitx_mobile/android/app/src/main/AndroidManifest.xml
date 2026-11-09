@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Required for making HTTP network requests over Wi-Fi -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Required for scanning food barcodes -->
+    <uses-permission android:name="android.permission.CAMERA"/>
 
     <application
         android:label="fitx_mobile"

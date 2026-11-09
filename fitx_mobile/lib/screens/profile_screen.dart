@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../config/api_client.dart';
 import '../models/user_metrics.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_drawer.dart';
@@ -439,6 +440,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         const Divider(height: 1),
         _LogOutButton(
           onTap: () {
+            ApiClient.clearToken();
             Navigator.of(context).pushAndRemoveUntil(
               MaterialPageRoute(builder: (_) => const LoginScreen()),
               (route) => false,

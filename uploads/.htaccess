@@ -1,0 +1,35 @@
+# Uploaded files must never be executed as scripts.
+Options -Indexes -ExecCGI
+
+<IfModule mod_headers.c>
+    # Uploaded bytes are never allowed to be sniffed as HTML/JavaScript.
+    Header set X-Content-Type-Options "nosniff"
+    Header set Content-Security-Policy "default-src 'none'; sandbox"
+</IfModule>
+
+<IfModule mod_authz_core.c>
+    <FilesMatch "\.(php|phtml|php[0-9]|pht|phps|phar|pl|py|cgi|fcgi|sh|asp|aspx|jsp|jspx|shtml?)$">
+        Require all denied
+        SetHandler none
+    </FilesMatch>
+</IfModule>
+<IfModule !mod_authz_core.c>
+    <FilesMatch "\.(php|phtml|php[0-9]|pht|phps|phar|pl|py|cgi|fcgi|sh|asp|aspx|jsp|jspx|shtml?)$">
+        Order allow,deny
+        Deny from all
+        SetHandler none
+    </FilesMatch>
+</IfModule>
+
+<IfModule mod_php.c>
+    php_flag engine off
+</IfModule>
+<IfModule mod_php7.c>
+    php_flag engine off
+</IfModule>
+<IfModule mod_php8.c>
+    php_flag engine off
+</IfModule>
+
+RemoveHandler .php .phtml .php3 .php4 .php5 .php7 .php8 .pht .phps .phar .fcgi .pl .py .cgi .sh .asp .aspx .jsp .jspx .shtm .shtml
+RemoveType .php .phtml .php3 .php4 .php5 .php7 .php8 .pht .phps .phar .fcgi .pl .py .cgi .sh .asp .aspx .jsp .jspx .shtm .shtml

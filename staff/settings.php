@@ -20,16 +20,15 @@ if ($_SERVER['REQUEST_METHOD']==='POST'&&isset($_POST['update_profile'])) {
     if (empty($nn)||empty($ne)) { $error='Name and email cannot be empty.'; }
     elseif (!filter_var($ne,FILTER_VALIDATE_EMAIL)) { $error='Invalid email address.'; }
     else {
-        $chk=$conn->prepare("SELECT id FROM users WHERE email=? AND id!=?"); $chk->bind_param("si",$ne,$admin_id); $chk->execute(); $chk->store_result();
-        if ($chk->num_rows>0) { $error='That email is already used by another account.'; }
+        $chk=$conn->prepare("SELECT id FROM users WHERE email=? AND id!=?"); $chk->bind_param("si",$ne,$admin_id); $chk->execute(); $chk->bind_result($_dummy_id); $emailExists=$chk->fetch(); $chk->close();
+        if ($emailExists) { $error='That email is already used by another account.'; }
         else { $s=$conn->prepare("UPDATE users SET full_name=?,email=? WHERE id=?"); $s->bind_param("ssi",$nn,$ne,$admin_id); $s->execute(); $s->close(); $_SESSION['full_name']=$nn; $admin_name=$nn; $success='Profile updated successfully!'; }
-        $chk->close();
     }
 }
 if ($_SERVER['REQUEST_METHOD']==='POST'&&isset($_POST['change_password'])) {
     $cur=trim($_POST['current_password']??''); $np=trim($_POST['new_password']??''); $conf=trim($_POST['confirm_password']??'');
-    $r=$conn->prepare("SELECT password FROM users WHERE id=?"); $r->bind_param("i",$admin_id); $r->execute(); $row=$r->get_result()->fetch_assoc(); $r->close();
-    if (!password_verify($cur,$row['password'])) { $error='Current password is incorrect.'; }
+    $r=$conn->prepare("SELECT password FROM users WHERE id=?"); $r->bind_param("i",$admin_id); $r->execute(); $r->bind_result($_db_pw); $row=$r->fetch() ? ['password'=>$_db_pw] : null; $r->close();
+    if (!$row || !password_verify($cur,$row['password'])) { $error='Current password is incorrect.'; }
     elseif ($np!==$conf) { $error='New passwords do not match.'; }
     elseif (strlen($np)<6) { $error='New password must be at least 6 characters.'; }
     else { $h=password_hash($np,PASSWORD_BCRYPT); $s=$conn->prepare("UPDATE users SET password=? WHERE id=?"); $s->bind_param("si",$h,$admin_id); $s->execute(); $s->close(); $success='Password changed successfully!'; }
@@ -127,8 +126,7 @@ if ($_SERVER['REQUEST_METHOD']==='POST'&&isset($_POST['update_gym'])) {
     }
 }
 
-$r=$conn->query("SELECT skey,sval FROM gym_settings"); $rows=$r->fetch_all(MYSQLI_ASSOC); $r->close();
-$gs=[]; foreach($rows as $row) $gs[$row['skey']]=$row['sval'];
+$r=$conn->query("SELECT skey,sval FROM gym_settings"); $gs=[]; if($r){ while($row=$r->fetch_assoc()){ $gs[$row['skey']]=$row['sval']; } $r->close(); }
 
 $gs+=['gym_name'=>'FitX Training Club Gym','gym_email'=>'','gym_phone'=>'','gym_address'=>'','gcash_number'=>'0917 123 4567','gcash_name'=>'FitX Training Club Gym','bank_name'=>'BDO','bank_account'=>'1234 5678 9012','bank_account_name'=>'FitX Training Club Gym'];
 
@@ -140,7 +138,7 @@ foreach (membership_price_setting_keys() as $days => $key) {
 }
 $gs['premium_price'] = $gs['monthly_price'] ?? '';
 
-$r=$conn->prepare("SELECT full_name,email FROM users WHERE id=?"); $r->bind_param("i",$admin_id); $r->execute(); $ap=$r->get_result()->fetch_assoc(); $r->close();
+$r=$conn->prepare("SELECT full_name,email FROM users WHERE id=?"); $r->bind_param("i",$admin_id); $r->execute(); $r->bind_result($_ap_full_name,$_ap_email); $ap=$r->fetch() ? ['full_name'=>$_ap_full_name,'email'=>$_ap_email] : null; $r->close();
 $r=$conn->query("SELECT COUNT(*) c FROM payments WHERE status='pending'"); $pending_payments=(int)$r->fetch_assoc()['c']; $r->close();
 $conn->close();
 ?>
@@ -987,6 +985,7 @@ $conn->close();
 <?php
 if ($_SERVER['REQUEST_METHOD']==='POST') {
     $dc=new mysqli('localhost','root','','red iron');
+    if ($dc->connect_error) { http_response_code(500); exit('Database connection failed.'); }
     if (isset($_POST['clear_workout_logs'])){$dc->query("DELETE FROM workout_logs");$dc->close();header('Location: settings.php?success=1');exit;}
     if (isset($_POST['clear_body_metrics'])){$dc->query("DELETE FROM body_metrics");$dc->close();header('Location: settings.php?success=1');exit;}
     if (isset($_POST['clear_messages'])){$dc->query("DELETE FROM messages");$dc->close();header('Location: settings.php?success=1');exit;}

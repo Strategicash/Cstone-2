@@ -1,6 +1,7 @@
 <?php
 header('Content-Type: application/json');
 require_once 'config.php';
+require_once 'auth.php';
 
 $data = json_decode(file_get_contents('php://input'), true);
 if (!is_array($data)) {
@@ -108,6 +109,6 @@ $userStmt->execute();
 $newUser = $userStmt->get_result()->fetch_assoc();
 $userStmt->close();
 
-echo json_encode(['success' => true, 'message' => 'Account created successfully', 'user' => $newUser]);
+echo json_encode(['success' => true, 'message' => 'Account created successfully', 'token' => auth_issue_token($conn, $newUserId, (string) $newUser['role']), 'user' => $newUser]);
 
 $conn->close();

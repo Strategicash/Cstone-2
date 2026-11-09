@@ -153,13 +153,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     fitx_xendit_respond(405, ['message' => 'Method not allowed. Use POST.']);
 }
 
-$rawBody = file_get_contents('php://input');
-$payload = json_decode((string) $rawBody, true);
-
-if (!is_array($payload)) {
-    fitx_xendit_respond(400, ['message' => 'Invalid JSON payload.']);
-}
-
 $configPath = __DIR__ . '/config.php';
 if (!is_file($configPath)) {
     error_log('api_payment_webhook.php: config.php is missing');
@@ -178,6 +171,31 @@ if (!isset($conn) || !($conn instanceof mysqli)) {
     fitx_xendit_respond(500, ['message' => 'Webhook service is temporarily unavailable.']);
 }
 
+$expectedToken = fitx_xendit_config_value([
+    'XENDIT_CALLBACK_TOKEN',
+    'XENDIT_WEBHOOK_TOKEN',
+    'xendit_callback_token',
+    'xendit_webhook_token',
+]);
+
+if ($expectedToken === '') {
+    error_log('api_payment_webhook.php: XENDIT_CALLBACK_TOKEN is not configured; rejecting callback.');
+    fitx_xendit_respond(403, ['message' => 'Webhook verification is not configured.']);
+}
+
+$providedToken = (string) ($_SERVER['HTTP_X_CALLBACK_TOKEN'] ?? '');
+if ($providedToken === '' || !hash_equals($expectedToken, $providedToken)) {
+    fitx_xendit_respond(401, ['message' => 'Invalid callback token.']);
+}
+
+$rawBody = file_get_contents('php://input');
+$payload = json_decode((string) $rawBody, true);
+
+if (!is_array($payload)) {
+    fitx_xendit_respond(400, ['message' => 'Invalid JSON payload.']);
+}
+
+// Only authenticated callbacks may touch membership/payment data.
 $membershipHelpers = __DIR__ . '/membership_helpers.php';
 if (is_file($membershipHelpers)) {
     try {
@@ -187,20 +205,6 @@ if (is_file($membershipHelpers)) {
         }
     } catch (Throwable $e) {
         error_log('api_payment_webhook.php: membership schema check failed: ' . $e->getMessage());
-    }
-}
-
-$expectedToken = fitx_xendit_config_value([
-    'XENDIT_CALLBACK_TOKEN',
-    'XENDIT_WEBHOOK_TOKEN',
-    'xendit_callback_token',
-    'xendit_webhook_token',
-]);
-
-if ($expectedToken !== '') {
-    $providedToken = (string) ($_SERVER['HTTP_X_CALLBACK_TOKEN'] ?? '');
-    if ($providedToken === '' || !hash_equals($expectedToken, $providedToken)) {
-        fitx_xendit_respond(401, ['message' => 'Invalid callback token.']);
     }
 }
 

@@ -1,7 +1,8 @@
 <?php
-// Enable error reporting to see what's wrong
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
+// Log errors server-side, but never render them in HTTP responses.
+ini_set('display_errors', 0);
+ini_set('display_startup_errors', 0);
+ini_set('log_errors', 1);
 error_reporting(E_ALL);
 
 session_start();
@@ -21,7 +22,9 @@ if ($__isLocal) {
 }
 
 if ($conn->connect_error) {
-    die("Connection failed: " . $conn->connect_error);
+    error_log('Database connection failed: ' . $conn->connect_error);
+    http_response_code(500);
+    exit('Service temporarily unavailable.');
 }
 
 // 2. Set MySQL Timezone to Philippine Time (GMT+8) para sa NOW() at timestamps
@@ -30,7 +33,12 @@ $conn->query("SET time_zone = '+08:00'");
 // ==========================================
 // XENDIT API CONFIGURATION
 // ==========================================
-define('XENDIT_SECRET_KEY', 'xnd_development_NB8K7g7Irbi6Au2srSNla8FMfmZ1RA816HFH0ETshkMh9V1mDFHnRRGZfHCBgeP');
+define('XENDIT_SECRET_KEY', 'xnd_development_hVmcj1coaJuZdgV4Arw8XifID7R408nVEOY447RcieFeJ80h9j638AXnvfUA4D7');
+
+// Webhook verification token. Set the same value in the Xendit dashboard, or
+// define XENDIT_CALLBACK_TOKEN in the server environment. When it is empty,
+// api_payment_webhook.php rejects every callback with HTTP 403.
+// define('XENDIT_CALLBACK_TOKEN', 'replace-with-a-strong-random-token');
 
 // One-time: message read tracking (for unread notifications)
 $__t = @$conn->query("SHOW TABLES LIKE 'messages'");

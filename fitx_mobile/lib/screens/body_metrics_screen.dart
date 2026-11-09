@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../config/api_client.dart';
 import '../theme/app_theme.dart';
 import '../widgets/log_body_metrics_sheet.dart';
 
@@ -54,6 +55,7 @@ class _BodyMetricsScreenState extends State<BodyMetricsScreen> {
         Uri.parse(
           'http://192.168.0.164/Capstone Project1/api_get_progress.php?user_id=${widget.userId}',
         ),
+        headers: ApiClient.authHeaders,
       );
 
       final data = jsonDecode(response.body);

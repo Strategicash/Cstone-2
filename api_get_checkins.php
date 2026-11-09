@@ -1,13 +1,13 @@
 <?php
 header('Content-Type: application/json');
 require_once 'config.php';
+require_once 'auth.php';
 
-$user_id = $_GET['user_id'] ?? null;
+$authUser = auth_require_user($conn);
+$user_id = auth_resolve_user_id($authUser, $_GET['user_id'] ?? null);
 $limit = intval($_GET['limit'] ?? 30);
-
-if (empty($user_id)) {
-    echo json_encode(['success' => false, 'message' => 'user_id is required']);
-    exit;
+if ($limit <= 0 || $limit > 200) {
+    $limit = 30;
 }
 
 // Only granted visits, newest first. checked_out_at is NULL while the member is still inside.

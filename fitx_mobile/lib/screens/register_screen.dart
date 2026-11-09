@@ -59,6 +59,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         });
 
         if (data['success'] == true) {
+          ApiClient.setToken(data['token'] as String?);
           if (!mounted) return;
           _showSnackBar('Account created successfully!');
           Navigator.of(context).pushReplacement(

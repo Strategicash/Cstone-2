@@ -1,10 +1,15 @@
 <?php
 header('Content-Type: application/json');
 require_once 'config.php';
+require_once 'auth.php';
 
+$authUser = auth_require_user($conn);
 $data = json_decode(file_get_contents('php://input'), true);
+if (!is_array($data)) {
+    $data = [];
+}
 
-$user_id = $data['user_id'] ?? null;
+$user_id = auth_resolve_user_id($authUser, $data['user_id'] ?? null);
 $weight_kg = $data['weight_kg'] ?? null;
 $height_cm = $data['height_cm'] ?? null;
 $chest_cm = $data['chest_cm'] ?? null;
@@ -16,8 +21,8 @@ $hips_cm = $data['hips_cm'] ?? null;
 $right_leg_cm = $data['right_leg_cm'] ?? null;
 $left_leg_cm = $data['left_leg_cm'] ?? null;
 
-if (empty($user_id)) {
-    echo json_encode(['success' => false, 'message' => 'user_id is required']);
+if ($user_id <= 0) {
+    echo json_encode(['success' => false, 'message' => 'Unable to identify user']);
     exit;
 }
 

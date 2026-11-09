@@ -1,1 +1,18 @@
 Options -Indexes
+
+# Preserve the Authorization header for PHP bearer-token authentication when
+# PHP runs through CGI/FastCGI (some hosts strip it otherwise).
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+    # The mobile app's backend/ folder contains version-controlled mirrors of
+    # API files (some with stale, hardcoded credentials). It must never be
+    # served by Apache.
+    RewriteRule ^fitx_mobile/backend(/|$) - [F,L]
+
+    # Uploaded files are user-controlled content: never serve a script file
+    # from the uploads/ tree.
+    RewriteRule ^uploads/.*\.(php[0-9]?|phtml|pht|phps|phar|pl|py|cgi|fcgi|sh|asp|aspx|jsp|jspx|shtml?)$ - [F,L,NC]
+</IfModule>

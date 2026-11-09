@@ -1,6 +1,7 @@
 <?php
 header('Content-Type: application/json');
 require_once 'config.php';
+require_once 'auth.php';
 
 $data = json_decode(file_get_contents('php://input'), true);
 $email = $data['email'] ?? '';
@@ -53,7 +54,9 @@ if ($payRow && $payRow['expires_at']) {
     $user['membership_status'] = $daysUntil < 0 ? 'Expired' : 'Active';
 }
 
-echo json_encode(['success' => true, 'user' => $user]);
+$token = auth_issue_token($conn, (int) $user['id'], (string) $user['role']);
+
+echo json_encode(['success' => true, 'token' => $token, 'user' => $user]);
 
 $stmt->close();
 $conn->close();

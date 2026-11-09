@@ -48,10 +48,10 @@ class RenewalReminderBanner extends StatelessWidget {
           ),
           if (isWarning)
             TextButton(
-              onPressed: () {
+              onPressed: () async {
                 final userId = metrics.userId;
                 if (userId == null) return;
-                showSubmitPaymentSheet(
+                await showSubmitPaymentSheet(
                   context,
                   userId: userId,
                   onSaved: onPaymentSaved,

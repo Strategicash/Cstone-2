@@ -1,15 +1,20 @@
 <?php
 header('Content-Type: application/json');
 require_once 'config.php';
+require_once 'auth.php';
 
+$authUser = auth_require_user($conn);
 $data = json_decode(file_get_contents('php://input'), true);
+if (!is_array($data)) {
+    $data = [];
+}
 
-$user_id = $data['user_id'] ?? null;
+$user_id = auth_resolve_user_id($authUser, $data['user_id'] ?? null);
 $exercise = $data['exercise'] ?? '';
 $muscle_group = $data['muscle_group'] ?? null;
 $type = $data['type'] ?? 'strength';
 
-if (empty($user_id) || empty($exercise) || empty($muscle_group)) {
+if (empty($exercise) || empty($muscle_group)) {
     echo json_encode(['success' => false, 'message' => 'Missing required fields']);
     exit;
 }

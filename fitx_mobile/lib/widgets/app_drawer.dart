@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../config/api_client.dart';
 import '../models/user_metrics.dart';
 import '../theme/app_theme.dart';
 
@@ -127,6 +128,7 @@ class AppDrawer extends StatelessWidget {
               AppTheme.userDisplayName.value = '';
               AppTheme.userEmail.value = '';
               AppTheme.userWorkoutGoals.value = '';
+              ApiClient.clearToken();
               navigator.pushAndRemoveUntil(
                 MaterialPageRoute(builder: (_) => const LoginScreen()),
                 (route) => false,

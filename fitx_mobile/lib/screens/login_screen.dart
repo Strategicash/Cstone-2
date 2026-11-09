@@ -49,6 +49,7 @@ class _LoginScreenState extends State<LoginScreen> {
         });
 
         if (data['success'] == true) {
+          ApiClient.setToken(data['token'] as String?);
           if (!mounted) return;
           Navigator.of(context).pushReplacement(
             MaterialPageRoute(
@@ -97,7 +98,13 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
       final email = account.email;
-      final displayName = account.displayName ?? email.split('@').first;
+
+      // Send the Google-signed ID token so the backend can verify it with
+      // Google before trusting the email or issuing a bearer token.
+      final idToken = account.authentication.idToken;
+      if (idToken == null || idToken.isEmpty) {
+        throw Exception('Google did not return an ID token');
+      }
 
       // Exchange the Google identity for a backend user row so the
       // dashboard has a real `users.id` for all api_get_* queries.
@@ -105,20 +112,14 @@ class _LoginScreenState extends State<LoginScreen> {
       late final Map<String, dynamic> backendUser;
       try {
         final response = await ApiClient.post('api_google_login.php', {
-          'email': email,
-          'full_name': displayName,
+          'id_token': idToken,
         });
         final data = jsonDecode(response.body);
         if (data['success'] != true || data['user'] is! Map) {
           throw Exception(data['message'] ?? 'Google login failed');
         }
         backendUser = Map<String, dynamic>.from(data['user'] as Map);
-        // Forward the Google avatar so the drawer can show it; the PHP
-        // backend has no photo column and never returns one itself.
-        final googlePhotoUrl = account.photoUrl;
-        if (googlePhotoUrl != null && googlePhotoUrl.isNotEmpty) {
-          backendUser['photo_url'] = googlePhotoUrl;
-        }
+        ApiClient.setToken(data['token'] as String?);
       } catch (e) {
         debugPrint('Backend Google login failed: $e');
         if (!mounted) return;

@@ -1,585 +1,701 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 
-import '../config/api_client.dart';
+import '../config/nutrition_api.dart';
+import '../models/nutrition_models.dart';
 import '../theme/app_theme.dart';
 
 Future<void> showLogNutritionPlanSheet(
   BuildContext context, {
   required int memberId,
-  Map<String, dynamic>? previousValues,
+  NutritionPlan? plan,
+  NutritionRecommendation? recommendation,
   VoidCallback? onSaved,
-}) async {
-  final planNameController = TextEditingController(
-    text: previousValues?['plan_name']?.toString() ?? 'My Nutrition Plan',
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Theme.of(context).colorScheme.surface,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (_) => _PlanFormSheet(
+      memberId: memberId,
+      plan: plan,
+      recommendation: recommendation,
+      onSaved: onSaved,
+    ),
   );
-  final dailyCaloriesController = TextEditingController(
-    text: previousValues?['daily_calories']?.toString() ?? '',
-  );
-  final proteinController = TextEditingController(
-    text: previousValues?['protein_g']?.toString() ?? '',
-  );
-  final carbsController = TextEditingController(
-    text: previousValues?['carbs_g']?.toString() ?? '',
-  );
-  final fatsController = TextEditingController(
-    text: previousValues?['fats_g']?.toString() ?? '',
-  );
-  final mealsPerDayController = TextEditingController(
-    text: previousValues?['meals_per_day']?.toString() ?? '3',
-  );
-  final notesController = TextEditingController(
-    text: previousValues?['notes']?.toString() ?? '',
-  );
-  final goalWeightController = TextEditingController(
-    text: previousValues?['goal_weight_kg']?.toString() ?? '',
-  );
+}
 
-  // Canonical goal options — every value must be unique, otherwise
-  // DropdownButton throws "There should be exactly one item with
-  // [DropdownButton]'s value". Do not add duplicates (e.g. two entries
-  // both set to "Lose Weight / Cut").
-  final goals = [
+class _PlanFormSheet extends StatefulWidget {
+  const _PlanFormSheet({
+    required this.memberId,
+    this.plan,
+    this.recommendation,
+    this.onSaved,
+  });
+
+  final int memberId;
+  final NutritionPlan? plan;
+  final NutritionRecommendation? recommendation;
+  final VoidCallback? onSaved;
+
+  @override
+  State<_PlanFormSheet> createState() => _PlanFormSheetState();
+}
+
+class _PlanFormSheetState extends State<_PlanFormSheet> {
+  static const _goals = [
     'Weight Loss',
     'Muscle Gain',
     'Maintenance',
     'Body Recomposition',
   ];
-  assert(
-    goals.toSet().length == goals.length,
-    'Duplicate goal dropdown option detected',
-  );
 
-  // Normalize the stored value so it matches one option character-for-
-  // character (trims leading/trailing whitespace, collapses inconsistent
-  // spacing around '/'), mapping legacy backend values such as
-  // "Lose Weight / Cut", "Lose Weight", or "Cut" to their canonical option.
-  String normalizeGoal(dynamic raw) {
-    final trimmed = raw?.toString().trim() ?? '';
-    if (trimmed.isEmpty) return 'Maintenance';
-    if (goals.contains(trimmed)) return trimmed;
-    final collapsed = trimmed
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .replaceAll(RegExp(r'\s*/\s*'), ' / ')
-        .trim();
-    if (goals.contains(collapsed)) return collapsed;
-    for (final option in goals) {
-      if (option.toLowerCase() == collapsed.toLowerCase()) return option;
-    }
-    final lower = collapsed.toLowerCase();
-    if (lower.contains('lose weight') ||
-        lower == 'cut' ||
-        lower == 'weight loss') {
-      return 'Weight Loss';
-    }
-    if (lower.contains('muscle') ||
-        lower.contains('bulk') ||
-        lower.contains('gain')) {
+  static const _activityOptions = {
+    'sedentary': 'Sedentary',
+    'light': 'Lightly active',
+    'moderate': 'Moderately active',
+    'active': 'Active',
+    'very_active': 'Very active',
+  };
+
+  late final TextEditingController _planName;
+  late final TextEditingController _goalWeight;
+  late final TextEditingController _calories;
+  late final TextEditingController _protein;
+  late final TextEditingController _carbs;
+  late final TextEditingController _fats;
+  late final TextEditingController _mealsPerDay;
+  late final TextEditingController _notes;
+
+  late String _goal;
+  late String _activity;
+  late bool _autoAdjust;
+  bool _isSaving = false;
+  String? _error;
+
+  bool get _isEditing => widget.plan != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final plan = widget.plan;
+    _planName = TextEditingController(
+      text: plan?.planName ?? 'My Nutrition Plan',
+    );
+    _goalWeight = TextEditingController(text: _numberText(plan?.goalWeightKg));
+    _calories = TextEditingController(
+      text: plan?.dailyCalories == null
+          ? ''
+          : plan!.dailyCalories!.round().toString(),
+    );
+    _protein = TextEditingController(text: _numberText(plan?.proteinG));
+    _carbs = TextEditingController(text: _numberText(plan?.carbsG));
+    _fats = TextEditingController(text: _numberText(plan?.fatsG));
+    _mealsPerDay = TextEditingController(
+      text: (plan?.mealsPerDay ?? 3).toString(),
+    );
+    _notes = TextEditingController(text: plan?.notes ?? '');
+    _goal = _normalizeGoal(plan?.goal);
+    _activity = _activityOptions.containsKey(plan?.activityLevel)
+        ? plan!.activityLevel
+        : 'moderate';
+    _autoAdjust = plan?.autoAdjust ?? true;
+  }
+
+  @override
+  void dispose() {
+    _planName.dispose();
+    _goalWeight.dispose();
+    _calories.dispose();
+    _protein.dispose();
+    _carbs.dispose();
+    _fats.dispose();
+    _mealsPerDay.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  static String _normalizeGoal(String? raw) {
+    final value = raw?.trim() ?? '';
+    if (_goals.contains(value)) return value;
+    final lower = value.toLowerCase();
+    if (lower.contains('lose') || lower == 'cut') return 'Weight Loss';
+    if (lower.contains('muscle') || lower.contains('bulk')) {
       return 'Muscle Gain';
     }
     if (lower.contains('recomp')) return 'Body Recomposition';
-    if (lower.contains('maint')) return 'Maintenance';
-    // Unknown value: fall back so the dropdown always has exactly one match.
     return 'Maintenance';
   }
 
-  String selectedGoal = normalizeGoal(previousValues?['goal']);
-  String? errorMessage;
-  bool isLoading = false;
+  static String _numberText(double? value) {
+    if (value == null) return '';
+    return value % 1 == 0 ? value.toStringAsFixed(0) : value.toStringAsFixed(1);
+  }
 
-  int calculateMacroCalories() {
-    final protein = double.tryParse(proteinController.text) ?? 0;
-    final carbs = double.tryParse(carbsController.text) ?? 0;
-    final fats = double.tryParse(fatsController.text) ?? 0;
+  int get _macroCalories {
+    final protein = double.tryParse(_protein.text) ?? 0;
+    final carbs = double.tryParse(_carbs.text) ?? 0;
+    final fats = double.tryParse(_fats.text) ?? 0;
     return (protein * 4 + carbs * 4 + fats * 9).round();
   }
 
-  await showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-    ),
-    builder: (context) => StatefulBuilder(
-      builder: (context, setModalState) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).viewInsets.bottom,
-          top: 16,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Align(
-                alignment: Alignment.centerRight,
-                child: Icon(Icons.close, size: 24, color: AppColors.text),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Log Nutrition Plan',
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.text,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Fill in your nutrition plan details below.',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 16),
+  void _applySuggestion() {
+    final suggested = widget.recommendation?.suggested;
+    if (suggested == null) return;
+    setState(() {
+      if (suggested.calories != null) {
+        _calories.text = suggested.calories!.round().toString();
+      }
+      if (suggested.proteinG != null) {
+        _protein.text = suggested.proteinG!.round().toString();
+      }
+      if (suggested.carbsG != null) {
+        _carbs.text = suggested.carbsG!.round().toString();
+      }
+      if (suggested.fatsG != null) {
+        _fats.text = suggested.fatsG!.round().toString();
+      }
+    });
+  }
 
-              // Plan Name
-              _FormFieldLabel(text: 'Plan Name *', icon: Icons.edit_outlined),
-              TextField(
-                controller: planNameController,
-                decoration: InputDecoration(
-                  hintText: 'e.g. My Nutrition Plan',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
+  Future<void> _save() async {
+    final planName = _planName.text.trim();
+    if (planName.isEmpty) {
+      setState(() => _error = 'Plan name is required.');
+      return;
+    }
+    if (_calories.text.trim().isNotEmpty &&
+        double.tryParse(_calories.text.trim()) == null) {
+      setState(() => _error = 'Daily calories must be a number.');
+      return;
+    }
 
-              // Goal
-              _FormFieldLabel(text: 'Goal *', icon: Icons.flag_outlined),
-              DropdownButtonFormField<String>(
-                // Defensive: never pass a value with zero (or 2+) matches.
-                value: goals.contains(selectedGoal)
-                    ? selectedGoal
-                    : 'Maintenance',
-                decoration: InputDecoration(
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
-                  ),
-                ),
-                items: goals.map((goal) {
-                  return DropdownMenuItem(value: goal, child: Text(goal));
-                }).toList(),
-                onChanged: (value) {
-                  if (value != null) {
-                    setModalState(() => selectedGoal = value);
-                  }
-                },
-              ),
-              const SizedBox(height: 14),
+    setState(() {
+      _isSaving = true;
+      _error = null;
+    });
 
-              // Goal Weight
-              _FormFieldLabel(
-                text: 'Goal Weight (kg)',
-                icon: Icons.monitor_weight_outlined,
-              ),
-              TextField(
-                controller: goalWeightController,
-                decoration: InputDecoration(
-                  hintText: 'e.g. 70',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
-                  ),
-                  prefixText: 'kg ',
-                  isDense: true,
-                ),
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-              ),
-              const SizedBox(height: 20),
+    try {
+      await NutritionApi.savePlan(
+        memberId: widget.memberId,
+        planId: widget.plan?.id,
+        planName: planName,
+        goal: _goal,
+        goalWeightKg: double.tryParse(_goalWeight.text.trim()),
+        dailyCalories: double.tryParse(_calories.text.trim()),
+        proteinG: double.tryParse(_protein.text.trim()),
+        carbsG: double.tryParse(_carbs.text.trim()),
+        fatsG: double.tryParse(_fats.text.trim()),
+        mealsPerDay: int.tryParse(_mealsPerDay.text.trim()) ?? 3,
+        notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
+        activityLevel: _activity,
+        autoAdjust: _autoAdjust,
+      );
 
-              // Macros Group Card
-              Card(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.local_fire_department_outlined,
-                            size: 20,
-                            color: AppColors.accent,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Daily Targets',
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w600),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Daily Calories
-                      _FormFieldLabel(
-                        text: 'Daily Calories *',
-                        icon: Icons.local_fire_department_outlined,
-                      ),
-                      TextField(
-                        controller: dailyCaloriesController,
-                        decoration: InputDecoration(
-                          hintText: 'e.g. 2000',
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                          prefixText: 'kcal ',
-                          isDense: true,
-                        ),
-                        keyboardType: TextInputType.number,
-                        onChanged: (_) => setModalState(() {}),
-                      ),
-                      const SizedBox(height: 12),
-
-                      // Protein (g)
-                      _FormFieldLabel(
-                        text: 'Protein (g) *',
-                        icon: Icons.egg_outlined,
-                      ),
-                      TextField(
-                        controller: proteinController,
-                        decoration: InputDecoration(
-                          hintText: 'e.g. 150',
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                          prefixText: 'g ',
-                          isDense: true,
-                        ),
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        onChanged: (_) => setModalState(() {}),
-                      ),
-                      const SizedBox(height: 10),
-
-                      // Carbs (g)
-                      _FormFieldLabel(text: 'Carbs (g) *', icon: Icons.grain_outlined),
-                      TextField(
-                        controller: carbsController,
-                        decoration: InputDecoration(
-                          hintText: 'e.g. 200',
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                          prefixText: 'g ',
-                          isDense: true,
-                        ),
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        onChanged: (_) => setModalState(() {}),
-                      ),
-                      const SizedBox(height: 10),
-
-                      // Fats (g)
-                      _FormFieldLabel(text: 'Fats (g) *', icon: Icons.opacity_outlined),
-                      TextField(
-                        controller: fatsController,
-                        decoration: InputDecoration(
-                          hintText: 'e.g. 70',
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                          prefixText: 'g ',
-                          isDense: true,
-                        ),
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        onChanged: (_) => setModalState(() {}),
-                      ),
-                      const SizedBox(height: 12),
-
-                      // Live Macro Summary
-                      Builder(
-                        builder: (context) {
-                          final macroCalories = calculateMacroCalories();
-                          final targetCalories =
-                              int.tryParse(dailyCaloriesController.text);
-                          final diff = targetCalories != null
-                              ? macroCalories - targetCalories
-                              : null;
-                          final isOver = diff != null && diff > 0;
-                          return Row(
-                            children: [
-                              Icon(
-                                Icons.calculate_outlined,
-                                size: 16,
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Macros total: ${macroCalories} kcal',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant,
-                                    ),
-                              ),
-                              if (diff != null) ...[
-                                const SizedBox(width: 12),
-                                Text(
-                                  diff == 0
-                                      ? '✓ Matches target'
-                                      : '${isOver ? '+' : ''}$diff kcal vs target',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
-                                      ?.copyWith(
-                                        fontWeight: FontWeight.w600,
-                                        color: diff == 0
-                                            ? Colors.green
-                                            : (isOver
-                                                ? Colors.orange
-                                                : Theme.of(context)
-                                                    .colorScheme
-                                                    .onSurfaceVariant),
-                                      ),
-                                ),
-                              ],
-                            ],
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // Meals per Day
-              _FormFieldLabel(
-                text: 'Meals per Day *',
-                icon: Icons.restaurant_outlined,
-              ),
-              TextField(
-                controller: mealsPerDayController,
-                decoration: InputDecoration(
-                  hintText: 'e.g. 3',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
-                  ),
-                  isDense: true,
-                ),
-                keyboardType: TextInputType.number,
-              ),
-              const SizedBox(height: 14),
-
-              // Notes
-              _FormFieldLabel(text: 'Notes (optional)', icon: Icons.note_outlined),
-              TextField(
-                controller: notesController,
-                decoration: InputDecoration(
-                  hintText: 'Any additional notes...',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
-                  ),
-                  isDense: true,
-                ),
-                maxLines: 3,
-              ),
-              const SizedBox(height: 12),
-
-              // Error message
-              if (errorMessage != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    errorMessage!,
-                    style: const TextStyle(color: Colors.red, fontSize: 14),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-
-              // Save button
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: isLoading
-                        ? null
-                        : () async {
-                            setModalState(() {
-                              isLoading = true;
-                              errorMessage = null;
-                            });
-
-                            try {
-                              final response = await ApiClient.post(
-                                'api_save_nutrition_plan.php',
-                                {
-                                  'member_id': memberId,
-                                  'plan_name': planNameController.text.trim(),
-                                  'goal': selectedGoal,
-                                  'goal_weight_kg': double.tryParse(
-                                    goalWeightController.text,
-                                  ),
-                                  'daily_calories':
-                                      int.tryParse(dailyCaloriesController.text),
-                                  'protein_g': double.tryParse(proteinController.text),
-                                  'carbs_g': double.tryParse(carbsController.text),
-                                  'fats_g': double.tryParse(fatsController.text),
-                                  'meals_per_day':
-                                      int.tryParse(mealsPerDayController.text),
-                                  'notes': notesController.text.trim().isEmpty
-                                      ? null
-                                      : notesController.text.trim(),
-                                },
-                              );
-
-                              final data = jsonDecode(response.body);
-
-                              if (!context.mounted) return;
-
-                              if (data['success'] == true) {
-                                Navigator.of(context).pop();
-                                onSaved?.call();
-                              } else {
-                                setModalState(() {
-                                  isLoading = false;
-                                  errorMessage =
-                                      data['message'] ??
-                                      'Failed to save nutrition plan';
-                                });
-                              }
-                            } catch (e) {
-                              if (!context.mounted) return;
-                              setModalState(() {
-                                isLoading = false;
-                                errorMessage = 'Could not connect to server';
-                              });
-                            }
-                          },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.accent,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      textStyle: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                        color: Colors.white,
-                      ),
-                      foregroundColor: Colors.white,
-                    ),
-                    child: isLoading
-                        ? const SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                Colors.white,
-                              ),
-                            ),
-                          )
-                        : const Text(
-                            'Save Plan',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 16,
-                            ),
-                          ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-class _FormFieldLabel extends StatelessWidget {
-  const _FormFieldLabel({required this.text, this.icon});
-
-  final String text;
-  final IconData? icon;
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.of(context).pop();
+      widget.onSaved?.call();
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(_isEditing ? 'Plan updated' : 'Plan created')),
+        );
+    } on NutritionApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _error = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _error = 'Could not connect to server';
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final recommendedTargets = widget.recommendation?.suggested;
+    final suggested =
+        recommendedTargets != null &&
+            recommendedTargets.hasValues &&
+            recommendedTargets.calories != null
+        ? recommendedTargets
+        : null;
+    final macroCalories = _macroCalories;
+    final targetCalories = int.tryParse(_calories.text.trim());
+    final diff = targetCalories == null ? null : macroCalories - targetCalories;
+    final mealOptions = <int>{
+      2,
+      3,
+      4,
+      5,
+      6,
+      widget.plan?.mealsPerDay ?? 3,
+    }.toList()..sort();
+
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        children: [
-          if (icon != null) ...[
-            Icon(
-              icon,
-              size: 16,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: 6),
-          ],
-          Text(
-            text,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-            ),
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.outlineVariant,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _isEditing
+                              ? 'Edit nutrition plan'
+                              : 'New nutrition plan',
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _isEditing
+                              ? 'Update targets, activity level, or smart adjustment settings.'
+                              : 'Create a plan with calorie and macro targets.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    tooltip: 'Close',
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+
+              _FormSection(
+                icon: Icons.description_outlined,
+                title: 'Plan basics',
+                children: [
+                  TextField(
+                    controller: _planName,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: _decoration(
+                      context,
+                      label: 'Plan name',
+                      hint: 'e.g. Cutting phase — week 1',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: _goal,
+                    decoration: _decoration(context, label: 'Goal'),
+                    items: _goals
+                        .map(
+                          (goal) =>
+                              DropdownMenuItem(value: goal, child: Text(goal)),
+                        )
+                        .toList(),
+                    onChanged: (value) {
+                      if (value != null) setState(() => _goal = value);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _goalWeight,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: _decoration(
+                            context,
+                            label: 'Goal weight',
+                            hint: '70',
+                            suffix: 'kg',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _activity,
+                          decoration: _decoration(
+                            context,
+                            label: 'Activity level',
+                          ),
+                          items: _activityOptions.entries
+                              .map(
+                                (entry) => DropdownMenuItem(
+                                  value: entry.key,
+                                  child: Text(entry.value),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (value) {
+                            if (value != null) {
+                              setState(() => _activity = value);
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+
+              _FormSection(
+                icon: Icons.auto_awesome,
+                title: 'Smart adjustments',
+                children: [
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    value: _autoAdjust,
+                    onChanged: (value) => setState(() => _autoAdjust = value),
+                    title: const Text('Suggest dynamic target updates'),
+                    subtitle: Text(
+                      'Recalculate calories and macros from your weight trend. You always confirm before changes are applied.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  if (suggested != null) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.accent.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: AppColors.accent.withValues(alpha: 0.2),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Suggested targets',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.accent,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${suggested.calories?.round() ?? '—'} kcal · '
+                            'P ${suggested.proteinG?.round() ?? '—'}g · '
+                            'C ${suggested.carbsG?.round() ?? '—'}g · '
+                            'F ${suggested.fatsG?.round() ?? '—'}g',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 6),
+                          TextButton.icon(
+                            onPressed: _applySuggestion,
+                            icon: const Icon(Icons.auto_fix_high, size: 16),
+                            label: const Text('Use suggested targets'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 14),
+
+              _FormSection(
+                icon: Icons.local_fire_department_outlined,
+                title: 'Daily targets',
+                children: [
+                  TextField(
+                    controller: _calories,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => setState(() {}),
+                    decoration: _decoration(
+                      context,
+                      label: 'Daily calories',
+                      hint: '2000',
+                      suffix: 'kcal',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _protein,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          onChanged: (_) => setState(() {}),
+                          decoration: _decoration(
+                            context,
+                            label: 'Protein',
+                            suffix: 'g',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _carbs,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          onChanged: (_) => setState(() {}),
+                          decoration: _decoration(
+                            context,
+                            label: 'Carbs',
+                            suffix: 'g',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _fats,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          onChanged: (_) => setState(() {}),
+                          decoration: _decoration(
+                            context,
+                            label: 'Fats',
+                            suffix: 'g',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.calculate_outlined,
+                        size: 16,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Macros total $macroCalories kcal',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (diff != null)
+                        Text(
+                          diff == 0
+                              ? 'Matches target'
+                              : '${diff > 0 ? '+' : ''}$diff vs target',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: diff == 0
+                                ? _goalColor
+                                : (diff > 0 ? Colors.orange : Colors.blueGrey),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+
+              _FormSection(
+                icon: Icons.schedule,
+                title: 'Schedule & notes',
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<int>(
+                          initialValue:
+                              mealOptions.contains(
+                                int.tryParse(_mealsPerDay.text),
+                              )
+                              ? int.tryParse(_mealsPerDay.text)
+                              : (widget.plan?.mealsPerDay ?? 3),
+                          decoration: _decoration(
+                            context,
+                            label: 'Meals per day',
+                          ),
+                          items: mealOptions
+                              .map(
+                                (meals) => DropdownMenuItem(
+                                  value: meals,
+                                  child: Text('$meals meals'),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (value) {
+                            if (value != null) {
+                              setState(() {
+                                _mealsPerDay.text = value.toString();
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _notes,
+                    minLines: 3,
+                    maxLines: 5,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: _decoration(
+                      context,
+                      label: 'Notes or meal guide',
+                      hint: 'Meal timing, foods to prioritize, coach notes…',
+                    ),
+                  ),
+                ],
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 14),
+                Text(
+                  _error!,
+                  style: const TextStyle(color: Colors.red, fontSize: 13),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                onPressed: _isSaving ? null : _save,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.accent,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                icon: _isSaving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.save_outlined),
+                label: Text(
+                  _isSaving
+                      ? 'Saving…'
+                      : (_isEditing ? 'Save changes' : 'Create plan'),
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FormSection extends StatelessWidget {
+  const _FormSection({
+    required this.icon,
+    required this.title,
+    required this.children,
+  });
+
+  final IconData icon;
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 18, color: AppColors.accent),
+              const SizedBox(width: 7),
+              Text(
+                title,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ...children,
         ],
       ),
     );
   }
 }
+
+InputDecoration _decoration(
+  BuildContext context, {
+  required String label,
+  String? hint,
+  String? suffix,
+}) {
+  final theme = Theme.of(context);
+  return InputDecoration(
+    labelText: label,
+    hintText: hint,
+    suffixText: suffix,
+    isDense: true,
+    filled: true,
+    fillColor: theme.colorScheme.surface,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: theme.dividerColor),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: theme.dividerColor),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: AppColors.accent, width: 1.4),
+    ),
+  );
+}
+
+const _goalColor = Color(0xFF43A047);

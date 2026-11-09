@@ -149,8 +149,8 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
-                onPressed: () {
-                  showSubmitPaymentSheet(
+                onPressed: () async {
+                  await showSubmitPaymentSheet(
                     context,
                     userId: widget.userId,
                     onSaved: _fetchPayments,

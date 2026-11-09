@@ -28,15 +28,72 @@ Future<void> showSubmitPaymentSheet(
 
   final methods = ['GCash', 'Bank Transfer', 'Cash'];
 
-  if (selectedPlan != null) {
-    amountController.text = selectedPlan.price.toStringAsFixed(2);
+  List<MembershipPlan> availablePlans = selectedPlan != null
+      ? [selectedPlan]
+      : [];
+  MembershipPlan? chosenPlan = selectedPlan;
+
+  if (chosenPlan != null && (chosenPlan.id <= 0 || chosenPlan.price <= 0)) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('The selected membership plan is invalid.'),
+        ),
+      );
+    }
+    return;
+  }
+
+  if (chosenPlan == null) {
+    try {
+      final response = await ApiClient.get(
+        'api_get_membership_plans.php',
+        timeout: const Duration(seconds: 8),
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data is Map && data['success'] == true && data['plans'] is List) {
+          final seenPlanIds = <int>{};
+          availablePlans = (data['plans'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(MembershipPlan.fromJson)
+              .where(
+                (plan) =>
+                    plan.id > 0 &&
+                    plan.price > 0 &&
+                    seenPlanIds.add(plan.id),
+              )
+              .toList();
+        }
+      }
+    } catch (_) {
+      availablePlans = [];
+    }
+
+    if (availablePlans.isEmpty) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Unable to load membership plans. Please try again.'),
+          ),
+        );
+      }
+      return;
+    }
+  }
+
+  if (!context.mounted) return;
+
+  if (chosenPlan != null) {
+    amountController.text = chosenPlan.price.toStringAsFixed(2);
   }
 
   String buildDescription(String method) {
     final now = DateTime.now();
     final monthYear = DateFormat('MMMM yyyy').format(now);
-    if (selectedPlan != null) {
-      return '${selectedPlan.planName} Membership — $monthYear ($method)';
+    final plan = chosenPlan;
+    if (plan != null) {
+      return '${plan.planName} Membership — $monthYear ($method)';
     }
     return 'Membership — $monthYear ($method)';
   }
@@ -72,13 +129,52 @@ Future<void> showSubmitPaymentSheet(
               ),
               const SizedBox(height: 20),
 
-              // Amount — locked when a server-priced plan is selected.
+              // Plan — required; the server owns the price and duration.
+              _FormFieldLabel(text: 'Membership Plan *'),
+              DropdownButtonFormField<MembershipPlan>(
+                initialValue: chosenPlan,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  hintText: 'Select a membership plan',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
+                ),
+                items: availablePlans.map((plan) {
+                  return DropdownMenuItem<MembershipPlan>(
+                    value: plan,
+                    child: Text(
+                      '${plan.planName} — ₱${plan.price.toStringAsFixed(2)}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  );
+                }).toList(),
+                onChanged: selectedPlan != null
+                    ? null
+                    : (plan) {
+                        if (plan == null) return;
+                        setModalState(() {
+                          chosenPlan = plan;
+                          amountController.text = plan.price.toStringAsFixed(
+                            2,
+                          );
+                          errorMessage = null;
+                        });
+                      },
+              ),
+              const SizedBox(height: 12),
+
+              // Amount — always read-only and sourced from the plan.
               _FormFieldLabel(text: 'Amount (₱) *'),
               TextField(
                 controller: amountController,
-                readOnly: selectedPlan != null,
+                readOnly: true,
                 decoration: InputDecoration(
-                  hintText: 'Enter amount',
+                  hintText: 'Select a plan',
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
@@ -87,15 +183,10 @@ Future<void> showSubmitPaymentSheet(
                     vertical: 12,
                   ),
                   prefixText: '₱ ',
-                  suffixIcon: selectedPlan != null
-                      ? const Icon(Icons.lock_outline, size: 18)
-                      : null,
-                ),
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+                  suffixIcon: const Icon(Icons.lock_outline, size: 18),
                 ),
               ),
-              if (selectedPlan != null)
+              if (chosenPlan != null)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
                   child: Text(
@@ -300,15 +391,24 @@ Future<void> showSubmitPaymentSheet(
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
-                  onPressed: (isLoading || referenceNumber.trim().isEmpty)
+                  onPressed:
+                      (isLoading ||
+                          chosenPlan == null ||
+                          referenceNumber.trim().isEmpty)
                       ? null
                       : () async {
-                          final amount = selectedPlan?.price ??
-                              double.tryParse(amountController.text.trim());
-                          if (amount == null || amount <= 0) {
+                          final plan = chosenPlan;
+                          if (plan == null) {
                             setModalState(
-                              () =>
-                                  errorMessage = 'Please enter a valid amount',
+                              () => errorMessage =
+                                  'Please select a membership plan',
+                            );
+                            return;
+                          }
+                          if (plan.id <= 0 || plan.price <= 0) {
+                            setModalState(
+                              () => errorMessage =
+                                  'The selected membership plan is invalid',
                             );
                             return;
                           }
@@ -341,6 +441,7 @@ Future<void> showSubmitPaymentSheet(
                                   'POST',
                                   uri,
                                 );
+                                request.headers.addAll(ApiClient.authHeaders);
 
                                 request.fields['user_id'] = userId.toString();
                                 request.fields['description'] =
@@ -348,15 +449,9 @@ Future<void> showSubmitPaymentSheet(
                                 request.fields['reference_number'] = refNumber;
                                 request.fields['payment_method'] =
                                     selectedMethod;
-
-                                if (selectedPlan != null) {
-                                  // Server resolves the price and duration
-                                  // from this plan id.
-                                  request.fields['plan_id'] =
-                                      selectedPlan.id.toString();
-                                } else {
-                                  request.fields['amount'] = amount.toString();
-                                }
+                                // Server resolves the price and duration from
+                                // this plan id; no client amount is sent.
+                                request.fields['plan_id'] = plan.id.toString();
 
                                 if (pickedImage != null) {
                                   final file =
