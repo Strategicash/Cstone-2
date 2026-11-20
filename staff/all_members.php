@@ -7,6 +7,9 @@ if ($_SESSION['role'] !== 'admin') { header('Location: ../index.php'); exit; }
 require_once __DIR__ . '/../visit_helpers.php';
 auto_close_stale_visits($conn);
 
+require_once __DIR__ . '/../membership_helpers.php';
+membership_ensure_column($conn, 'users', 'rfid_card_id', 'VARCHAR(50) NULL DEFAULT NULL');
+
 $admin_name = $_SESSION['full_name'];
 
 // CSRF token for the remove-member form
@@ -23,6 +26,86 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_member'])) {
         $s->bind_param('i', $uid); $s->execute(); $s->close();
     }
     header('Location: all_members.php?deleted=1'); exit;
+}
+
+// Create a walk-in member account
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['create_member'])) {
+    if (!hash_equals($_SESSION['csrf'], (string)($_POST['csrf'] ?? ''))) {
+        http_response_code(403);
+        exit('Invalid request.');
+    }
+
+    $full_name = trim((string)($_POST['full_name'] ?? ''));
+    $email = trim((string)($_POST['email'] ?? ''));
+    $password = (string)($_POST['password'] ?? '');
+    $rfid = trim((string)($_POST['rfid_card_id'] ?? ''));
+    $error = '';
+
+    if ($full_name === '' || $email === '' || $password === '') {
+        $error = 'Please fill in the name, email, and password.';
+    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $error = 'Please enter a valid email address.';
+    } elseif (strlen($email) > 150) {
+        $error = 'Email must be 150 characters or fewer.';
+    } elseif (strlen($password) < 8) {
+        $error = 'Password must be at least 8 characters.';
+    } elseif ((function_exists('mb_strlen') ? mb_strlen($full_name) : strlen($full_name)) > 100) {
+        $error = 'Full name must be 100 characters or fewer.';
+    } elseif (strlen($rfid) > 50) {
+        $error = 'RFID UID must be 50 characters or fewer.';
+    } else {
+        try {
+            $s = $conn->prepare("SELECT id FROM users WHERE email = ? LIMIT 1");
+            $s->bind_param('s', $email);
+            $s->execute();
+            $exists = $s->get_result()->fetch_assoc();
+            $s->close();
+            if ($exists) {
+                $error = 'That email is already registered.';
+            }
+
+            if ($error === '' && $rfid !== '') {
+                $s = $conn->prepare("SELECT id, full_name FROM users WHERE rfid_card_id = ? LIMIT 1");
+                $s->bind_param('s', $rfid);
+                $s->execute();
+                $card_owner = $s->get_result()->fetch_assoc();
+                $s->close();
+                if ($card_owner) {
+                    $error = 'That RFID card is already linked to ' . $card_owner['full_name'] . '.';
+                }
+            }
+
+            if ($error === '') {
+                $hash = password_hash($password, PASSWORD_BCRYPT);
+                $s = $conn->prepare("INSERT INTO users (full_name, email, password, role, tier, rfid_card_id) VALUES (?, ?, ?, 'member', 'basic', NULLIF(?, ''))");
+                if (!$s) {
+                    throw new RuntimeException($conn->error);
+                }
+                $s->bind_param('ssss', $full_name, $email, $hash, $rfid);
+                if (!$s->execute()) {
+                    throw new RuntimeException($conn->error);
+                }
+                $s->close();
+
+                $_SESSION['members_flash'] = [
+                    'type' => 'success',
+                    'text' => 'Walk-in member "' . $full_name . '" created successfully.',
+                ];
+                header('Location: all_members.php');
+                exit;
+            }
+        } catch (Throwable $e) {
+            if (isset($s) && $s instanceof mysqli_stmt) {
+                try { $s->close(); } catch (Throwable $ignored) {}
+            }
+            error_log('Walk-in member creation failed: ' . $e->getMessage());
+            $error = 'Unable to create the member: ' . $e->getMessage() . ' Please try again.';
+        }
+    }
+
+    $_SESSION['members_flash'] = ['type' => 'error', 'text' => $error, 'form' => 'create'];
+    header('Location: all_members.php');
+    exit;
 }
 
 // ---- Filters ---------------------------------------------------------------
@@ -483,7 +566,13 @@ function tab_link($key, $label, $count, $current, $search) {
     @media (max-width: 359px) {
       .stats-grid { grid-template-columns: 1fr; }
     }
-  </style>
+      .alert-success { background: #e7f4f5; border: 1px solid #2e7d6e; color: #1b5e4d; padding: 10px 12px; border-radius: 6px; font-size: 12px; margin-bottom: 16px; }
+    .form-field { margin-bottom: 12px; }
+    .form-field label { display: block; font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--sub); margin-bottom: 5px; }
+    .form-input { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-family: var(--font); font-size: 12px; box-sizing: border-box; }
+    .btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 9px 18px; background: var(--accent); border: 1px solid var(--accent); border-radius: 8px; color: #fff; font-family: var(--font); font-size: 12px; font-weight: 700; cursor: pointer; transition: filter 0.15s; }
+    .btn-primary:hover { filter: brightness(0.92); }
+</style>
 </head>
 <body>
 
@@ -559,8 +648,44 @@ function tab_link($key, $label, $count, $current, $search) {
 
 <div class="wrapper">
   <?php if (isset($_GET['deleted'])): ?><div class="alert-red">✓ Member removed.</div><?php endif; ?>
+  <?php if (isset($_SESSION['members_flash'])): ?>
+    <?php $flash = $_SESSION['members_flash']; unset($_SESSION['members_flash']); ?>
+    <div class="alert-<?= htmlspecialchars($flash['type']) ?>"><?= htmlspecialchars($flash['text']) ?></div>
+  <?php endif; ?>
 
-  <!-- Stats -->
+  <!-- Walk-in member creation -->
+  <div class="section">
+    <div class="section-head">
+      <div class="head-left">
+        <span class="section-title">Walk-in Member</span>
+      </div>
+    </div>
+    <div class="section-body">
+      <form method="POST" action="all_members.php" class="create-form" aria-label="Create walk-in member">
+        <input type="hidden" name="create_member" value="1"/>
+        <input type="hidden" name="csrf" value="<?= htmlspecialchars($_SESSION['csrf']) ?>"/>
+        <div class="form-field">
+          <label for="wm-full-name">Full Name</label>
+          <input class="form-input" id="wm-full-name" name="full_name" maxlength="100" required>
+        </div>
+        <div class="form-field">
+          <label for="wm-email">Email</label>
+          <input class="form-input" id="wm-email" name="email" type="email" maxlength="150" required>
+        </div>
+        <div class="form-field">
+          <label for="wm-password">Password</label>
+          <input class="form-input" id="wm-password" name="password" type="password" minlength="8" required>
+        </div>
+        <div class="form-field">
+          <label for="wm-rfid">RFID UID</label>
+          <input class="form-input" id="wm-rfid" name="rfid_card_id" maxlength="50" autocomplete="off" placeholder="Scan or type card UID">
+        </div>
+        <button type="submit" class="btn-primary">Create Member</button>
+        <a href="all_members.php" class="btn-cancel">Cancel</a>
+      </form>
+    </div>
+  </div>
+<!-- Stats -->
   <div class="stats-grid">
     <div class="scard">
       <div class="scard-icon ic-blue">👥</div>
