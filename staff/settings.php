@@ -2,8 +2,14 @@
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../membership_helpers.php';
 require_once __DIR__ . '/guard.php';
-if (!isset($_SESSION['user_id'])) { header('Location: ../index.php'); exit; }
-if ($_SESSION['role'] !== 'admin') { header('Location: ../index.php'); exit; }
+
+$is_admin = staff_is_admin();
+$staff_settings_allowed = staff_can_access('settings');
+$can_payments = staff_can_access('payments');
+$can_members  = staff_can_access('members');
+$can_checkins = staff_can_access('checkins');
+$can_reports  = staff_can_access('reports');
+
 $admin_name = $_SESSION['full_name'];
 $admin_id   = $_SESSION['user_id'];
 $success=''; $error='';
@@ -13,25 +19,36 @@ if (empty($_SESSION['settings_csrf'])) {
 }
 $settings_csrf = $_SESSION['settings_csrf'];
 
+staff_ensure_schema($conn);
 ensure_membership_schema($conn);
 
 if ($_SERVER['REQUEST_METHOD']==='POST'&&isset($_POST['update_profile'])) {
-    $nn=trim($_POST['full_name']??''); $ne=trim($_POST['email']??'');
-    if (empty($nn)||empty($ne)) { $error='Name and email cannot be empty.'; }
-    elseif (!filter_var($ne,FILTER_VALIDATE_EMAIL)) { $error='Invalid email address.'; }
-    else {
-        $chk=$conn->prepare("SELECT id FROM users WHERE email=? AND id!=?"); $chk->bind_param("si",$ne,$admin_id); $chk->execute(); $chk->bind_result($_dummy_id); $emailExists=$chk->fetch(); $chk->close();
-        if ($emailExists) { $error='That email is already used by another account.'; }
-        else { $s=$conn->prepare("UPDATE users SET full_name=?,email=? WHERE id=?"); $s->bind_param("ssi",$nn,$ne,$admin_id); $s->execute(); $s->close(); $_SESSION['full_name']=$nn; $admin_name=$nn; $success='Profile updated successfully!'; }
+    $submitted_token = (string)($_POST['csrf_token'] ?? '');
+    if (!hash_equals($settings_csrf, $submitted_token)) {
+        $error = 'Invalid security token. Please reload the page and try again.';
+    } else {
+        $nn=trim($_POST['full_name']??''); $ne=trim($_POST['email']??'');
+        if (empty($nn)||empty($ne)) { $error='Name and email cannot be empty.'; }
+        elseif (!filter_var($ne,FILTER_VALIDATE_EMAIL)) { $error='Invalid email address.'; }
+        else {
+            $chk=$conn->prepare("SELECT id FROM users WHERE email=? AND id!=?"); $chk->bind_param("si",$ne,$admin_id); $chk->execute(); $chk->bind_result($_dummy_id); $emailExists=$chk->fetch(); $chk->close();
+            if ($emailExists) { $error='That email is already used by another account.'; }
+            else { $s=$conn->prepare("UPDATE users SET full_name=?,email=? WHERE id=?"); $s->bind_param("ssi",$nn,$ne,$admin_id); $s->execute(); $s->close(); $_SESSION['full_name']=$nn; $admin_name=$nn; $success='Profile updated successfully!'; }
+        }
     }
 }
 if ($_SERVER['REQUEST_METHOD']==='POST'&&isset($_POST['change_password'])) {
-    $cur=trim($_POST['current_password']??''); $np=trim($_POST['new_password']??''); $conf=trim($_POST['confirm_password']??'');
-    $r=$conn->prepare("SELECT password FROM users WHERE id=?"); $r->bind_param("i",$admin_id); $r->execute(); $r->bind_result($_db_pw); $row=$r->fetch() ? ['password'=>$_db_pw] : null; $r->close();
-    if (!$row || !password_verify($cur,$row['password'])) { $error='Current password is incorrect.'; }
-    elseif ($np!==$conf) { $error='New passwords do not match.'; }
-    elseif (strlen($np)<6) { $error='New password must be at least 6 characters.'; }
-    else { $h=password_hash($np,PASSWORD_BCRYPT); $s=$conn->prepare("UPDATE users SET password=? WHERE id=?"); $s->bind_param("si",$h,$admin_id); $s->execute(); $s->close(); $success='Password changed successfully!'; }
+    $submitted_token = (string)($_POST['csrf_token'] ?? '');
+    if (!hash_equals($settings_csrf, $submitted_token)) {
+        $error = 'Invalid security token. Please reload the page and try again.';
+    } else {
+        $cur=trim($_POST['current_password']??''); $np=trim($_POST['new_password']??''); $conf=trim($_POST['confirm_password']??'');
+        $r=$conn->prepare("SELECT password FROM users WHERE id=?"); $r->bind_param("i",$admin_id); $r->execute(); $r->bind_result($_db_pw); $row=$r->fetch() ? ['password'=>$_db_pw] : null; $r->close();
+        if (!$row || !password_verify($cur,$row['password'])) { $error='Current password is incorrect.'; }
+        elseif ($np!==$conf) { $error='New passwords do not match.'; }
+        elseif (strlen($np)<6) { $error='New password must be at least 6 characters.'; }
+        else { $h=password_hash($np,PASSWORD_BCRYPT); $s=$conn->prepare("UPDATE users SET password=? WHERE id=?"); $s->bind_param("si",$h,$admin_id); $s->execute(); $s->close(); $success='Password changed successfully!'; }
+    }
 }
 
 $conn->query("CREATE TABLE IF NOT EXISTS gym_settings (id INT AUTO_INCREMENT PRIMARY KEY, skey VARCHAR(100) NOT NULL UNIQUE, sval TEXT DEFAULT NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)");
@@ -40,95 +57,277 @@ if ($_SERVER['REQUEST_METHOD']==='POST'&&isset($_POST['update_gym'])) {
     $submitted_token = (string)($_POST['csrf_token'] ?? '');
     if (!hash_equals($settings_csrf, $submitted_token)) {
         $error = 'Invalid security token. Please reload the page and try again.';
-    }
+    } elseif (!$staff_settings_allowed) {
+        $error = 'Access restricted. Only administrators can change gym settings.';
+    } else {
+        $can_edit_sensitive = $is_admin;
 
-    if (!isset($_POST['monthly_price']) && isset($_POST['premium_price'])) {
-        $_POST['monthly_price'] = $_POST['premium_price'];
-    }
+        if (!isset($_POST['monthly_price']) && isset($_POST['premium_price'])) {
+            $_POST['monthly_price'] = $_POST['premium_price'];
+        }
 
-    $priceKeys = membership_price_setting_keys();
-    $planLabels = membership_plan_labels();
-    $existingPrices = membership_current_prices($conn);
-    $planPrices = [];
-    foreach ($priceKeys as $days => $key) {
-        if (!array_key_exists($key, $_POST)) {
-            $planPrices[$days] = number_format((float)($existingPrices[$days] ?? 0), 2, '.', '');
-            continue;
+        $priceKeys = membership_price_setting_keys();
+        $planLabels = membership_plan_labels();
+        $existingPrices = membership_current_prices($conn);
+        $planPrices = [];
+        if ($can_edit_sensitive) {
+            foreach ($priceKeys as $days => $key) {
+                if (!array_key_exists($key, $_POST)) {
+                    $planPrices[$days] = number_format((float)($existingPrices[$days] ?? 0), 2, '.', '');
+                    continue;
+                }
+                $raw = trim((string)($_POST[$key] ?? ''));
+                if ($raw === '' || !is_numeric($raw) || (float)$raw < 0) {
+                    $error = ($planLabels[$days] ?? ($days . '-day')) . ' price must be a valid non-negative number.';
+                    break;
+                }
+                $planPrices[$days] = number_format((float)$raw, 2, '.', '');
+            }
         }
-        $raw = trim((string)($_POST[$key] ?? ''));
-        if ($raw === '' || !is_numeric($raw) || (float)$raw < 0) {
-            $error = ($planLabels[$days] ?? ($days . '-day')) . ' price must be a valid non-negative number.';
-            break;
+
+        if (!$error) {
+            $fields=['gym_name'=>trim($_POST['gym_name']??''),'gym_email'=>trim($_POST['gym_email']??''),'gym_phone'=>trim($_POST['gym_phone']??''),'gym_address'=>trim($_POST['gym_address']??'')];
+            if ($can_edit_sensitive) {
+                $fields += ['gcash_number'=>trim($_POST['gcash_number']??''),'gcash_name'=>trim($_POST['gcash_name']??''),'bank_name'=>trim($_POST['bank_name']??''),'bank_account'=>trim($_POST['bank_account']??''),'bank_account_name'=>trim($_POST['bank_account_name']??'')];
+                foreach ($planPrices as $days => $price) {
+                    $fields[$priceKeys[$days]] = $price;
+                }
+                $fields['premium_price'] = $planPrices[30] ?? '0.00';
+            }
+
+            $conn->begin_transaction();
+            $saveOk = true;
+
+            foreach ($fields as $k => $v) {
+                if (!membership_set_setting($conn, $k, $v)) {
+                    $saveOk = false;
+                    break;
+                }
+            }
+
+            if ($saveOk && $can_edit_sensitive) {
+                $saveOk = membership_apply_plan_prices($conn, $planPrices);
+            }
+            if ($saveOk && $can_edit_sensitive) {
+                $saveOk = membership_sync_price_settings($conn, $planPrices);
+            }
+
+            if ($saveOk && $can_edit_sensitive) {
+                $storedPrices = membership_current_prices($conn);
+                foreach ($planPrices as $days => $price) {
+                    if (abs((float)($storedPrices[$days] ?? 0) - (float)$price) > 0.0001) {
+                        $saveOk = false;
+                        break;
+                    }
+                }
+            }
+
+            if ($saveOk) {
+                $savedSettings = [];
+                $savedResult = $conn->query("SELECT skey, sval FROM gym_settings");
+                if ($savedResult) {
+                    while ($savedRow = $savedResult->fetch_assoc()) {
+                        $savedSettings[$savedRow['skey']] = (string)$savedRow['sval'];
+                    }
+                    $savedResult->close();
+                } else {
+                    $saveOk = false;
+                }
+                foreach ($fields as $k => $v) {
+                    if (($savedSettings[$k] ?? null) !== (string)$v) {
+                        $saveOk = false;
+                        break;
+                    }
+                }
+            }
+
+            if ($saveOk) {
+                $conn->commit();
+                $success = $can_edit_sensitive
+                    ? 'Gym settings and membership prices saved successfully!'
+                    : 'Gym information saved successfully.';
+            } else {
+                $conn->rollback();
+                $error='Could not save gym settings. No changes were applied.';
+            }
         }
-        $planPrices[$days] = number_format((float)$raw, 2, '.', '');
+    }
+}
+
+$siteDraft = null;
+if ($_SERVER['REQUEST_METHOD']==='POST'&&isset($_POST['update_site'])) {
+    $submitted_token = (string)($_POST['csrf_token'] ?? '');
+    if (!hash_equals($settings_csrf, $submitted_token)) {
+        $error = 'Invalid security token. Please reload the page and try again.';
+    } elseif (!$staff_settings_allowed) {
+        $error = 'Access restricted. Only administrators can change website settings.';
+    }
+    $siteDraft = [
+        'about_text' => trim((string)($_POST['about_text'] ?? '')),
+        'hours_weekday' => trim((string)($_POST['hours_weekday'] ?? '')),
+        'hours_saturday' => trim((string)($_POST['hours_saturday'] ?? '')),
+        'hours_sunday' => trim((string)($_POST['hours_sunday'] ?? '')),
+        'facebook_url' => trim((string)($_POST['facebook_url'] ?? '')),
+        'instagram_url' => trim((string)($_POST['instagram_url'] ?? '')),
+    ];
+
+    if (!$error) {
+        $strlen = function (string $value): int {
+            return function_exists('mb_strlen') ? mb_strlen($value) : strlen($value);
+        };
+
+        if ($strlen($siteDraft['about_text']) > 600) {
+            $error = 'About text must be 600 characters or fewer.';
+        } elseif ($strlen($siteDraft['hours_weekday']) > 40) {
+            $error = 'Weekday hours must be 40 characters or fewer.';
+        } elseif ($strlen($siteDraft['hours_saturday']) > 40) {
+            $error = 'Saturday hours must be 40 characters or fewer.';
+        } elseif ($strlen($siteDraft['hours_sunday']) > 40) {
+            $error = 'Sunday hours must be 40 characters or fewer.';
+        } else {
+            foreach (['facebook_url' => 'Facebook', 'instagram_url' => 'Instagram'] as $urlKey => $urlLabel) {
+                $urlValue = $siteDraft[$urlKey];
+                if ($strlen($urlValue) > 200) {
+                    $error = $urlLabel . ' URL must be 200 characters or fewer.';
+                    break;
+                }
+                if ($urlValue !== '') {
+                    $scheme = strtolower((string)parse_url($urlValue, PHP_URL_SCHEME));
+                    if (!filter_var($urlValue, FILTER_VALIDATE_URL) || $scheme !== 'https') {
+                        $error = $urlLabel . ' URL must be a valid https:// link.';
+                        break;
+                    }
+                }
+            }
+        }
     }
 
     if (!$error) {
-        $fields=['gym_name'=>trim($_POST['gym_name']??''),'gym_email'=>trim($_POST['gym_email']??''),'gym_phone'=>trim($_POST['gym_phone']??''),'gym_address'=>trim($_POST['gym_address']??''),'gcash_number'=>trim($_POST['gcash_number']??''),'gcash_name'=>trim($_POST['gcash_name']??''),'bank_name'=>trim($_POST['bank_name']??''),'bank_account'=>trim($_POST['bank_account']??''),'bank_account_name'=>trim($_POST['bank_account_name']??'')];
-        foreach ($planPrices as $days => $price) {
-            $fields[$priceKeys[$days]] = $price;
-        }
-        $fields['premium_price'] = $planPrices[30] ?? '0.00';
-
-        $conn->begin_transaction();
         $saveOk = true;
-
-        foreach ($fields as $k => $v) {
-            if (!membership_set_setting($conn, $k, $v)) {
+        foreach ($siteDraft as $key => $value) {
+            if (!membership_set_setting($conn, $key, $value)) {
                 $saveOk = false;
                 break;
             }
         }
-
         if ($saveOk) {
-            $saveOk = membership_apply_plan_prices($conn, $planPrices);
-        }
-        if ($saveOk) {
-            $saveOk = membership_sync_price_settings($conn, $planPrices);
-        }
-
-        if ($saveOk) {
-            $storedPrices = membership_current_prices($conn);
-            foreach ($planPrices as $days => $price) {
-                if (abs((float)($storedPrices[$days] ?? 0) - (float)$price) > 0.0001) {
-                    $saveOk = false;
-                    break;
-                }
-            }
-        }
-
-        if ($saveOk) {
-            $savedSettings = [];
-            $savedResult = $conn->query("SELECT skey, sval FROM gym_settings");
-            if ($savedResult) {
-                while ($savedRow = $savedResult->fetch_assoc()) {
-                    $savedSettings[$savedRow['skey']] = (string)$savedRow['sval'];
-                }
-                $savedResult->close();
-            } else {
-                $saveOk = false;
-            }
-            foreach ($fields as $k => $v) {
-                if (($savedSettings[$k] ?? null) !== (string)$v) {
-                    $saveOk = false;
-                    break;
-                }
-            }
-        }
-
-        if ($saveOk) {
-            $conn->commit();
-            $success='Gym settings and membership prices saved successfully!';
+            $success = 'Website settings saved successfully!';
         } else {
-            $conn->rollback();
-            $error='Could not save gym settings. No changes were applied.';
+            $error = 'Could not save website settings. Please try again.';
         }
+    }
+}
+
+if ($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['update_staff_permissions'])) {
+    if (!$is_admin) {
+        http_response_code(403);
+        exit('Access restricted.');
+    }
+    if (!hash_equals($settings_csrf, (string)($_POST['csrf_token'] ?? ''))) {
+        $error = 'Invalid security token. Please reload the page and try again.';
+    } else {
+        $saveOk = true;
+        $submitted = isset($_POST['permissions']) && is_array($_POST['permissions']) ? $_POST['permissions'] : [];
+        foreach (staff_permission_defaults() as $key => $default) {
+            $value = (isset($submitted[$key]) && (string)$submitted[$key] === '1') ? '1' : '0';
+            if (!membership_set_setting($conn, $key, $value)) {
+                $saveOk = false;
+                break;
+            }
+        }
+        if ($saveOk) {
+            $success = 'Staff permissions updated successfully!';
+        } else {
+            $error = 'Could not save staff permissions. Please try again.';
+        }
+    }
+}
+
+if ($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['update_staff_account'])) {
+    if (!$is_admin) {
+        http_response_code(403);
+        exit('Access restricted.');
+    }
+    if (!hash_equals($settings_csrf, (string)($_POST['csrf_token'] ?? ''))) {
+        $error = 'Invalid security token. Please reload the page and try again.';
+    } else {
+        $staffName = trim((string)($_POST['staff_name'] ?? ''));
+        $staffEmail = trim((string)($_POST['staff_email'] ?? ''));
+        $staffPassword = trim((string)($_POST['staff_password'] ?? ''));
+
+        if ($staffName === '' || $staffEmail === '' || $staffPassword === '') {
+            $error = 'Name, email, and password are required.';
+        } elseif (!filter_var($staffEmail, FILTER_VALIDATE_EMAIL)) {
+            $error = 'Invalid email address.';
+        } elseif (strlen($staffPassword) < 6) {
+            $error = 'Staff password must be at least 6 characters.';
+        } else {
+            $check = $conn->prepare("SELECT id FROM users WHERE email = ? LIMIT 1");
+            $check->bind_param("s", $staffEmail);
+            $check->execute();
+            $check->bind_result($_existing_user_id);
+            $emailExists = $check->fetch();
+            $check->close();
+
+            if ($emailExists) {
+                $error = 'That email is already used by another account.';
+            } else {
+                $hash = password_hash($staffPassword, PASSWORD_BCRYPT);
+                $stmt = $conn->prepare("INSERT INTO users (full_name, email, password, role, tier) VALUES (?, ?, ?, 'staff', 'basic')");
+                $stmt->bind_param("sss", $staffName, $staffEmail, $hash);
+                if ($stmt->execute()) {
+                    $success = 'Staff account created successfully!';
+                } else {
+                    $error = 'Could not create the staff account.';
+                }
+                $stmt->close();
+            }
+        }
+    }
+}
+
+if ($_SERVER['REQUEST_METHOD']==='POST' && isset($_POST['delete_staff_account'])) {
+    if (!$is_admin) {
+        http_response_code(403);
+        exit('Access restricted.');
+    }
+    if (!hash_equals($settings_csrf, (string)($_POST['csrf_token'] ?? ''))) {
+        $error = 'Invalid security token. Please reload the page and try again.';
+    } else {
+        $staffId = (int)($_POST['staff_id'] ?? 0);
+        $stmt = $conn->prepare("DELETE FROM users WHERE id = ? AND role = 'staff'");
+        $stmt->bind_param("i", $staffId);
+        $stmt->execute();
+        if ($stmt->affected_rows > 0) {
+            $success = 'Staff account removed.';
+        } else {
+            $error = 'That staff account could not be found.';
+        }
+        $stmt->close();
     }
 }
 
 $r=$conn->query("SELECT skey,sval FROM gym_settings"); $gs=[]; if($r){ while($row=$r->fetch_assoc()){ $gs[$row['skey']]=$row['sval']; } $r->close(); }
 
-$gs+=['gym_name'=>'FitX Training Club Gym','gym_email'=>'','gym_phone'=>'','gym_address'=>'','gcash_number'=>'0917 123 4567','gcash_name'=>'FitX Training Club Gym','bank_name'=>'BDO','bank_account'=>'1234 5678 9012','bank_account_name'=>'FitX Training Club Gym'];
+$staffPerms = [];
+foreach (staff_permission_defaults() as $permKey => $permDefault) {
+    $staffPerms[$permKey] = membership_get_setting($conn, $permKey, $permDefault) === '1';
+}
+
+$staffAccounts = [];
+if ($is_admin) {
+    $r = $conn->query("SELECT id, full_name, email, created_at FROM users WHERE role = 'staff' ORDER BY full_name ASC");
+    if ($r) {
+        $staffAccounts = $r->fetch_all(MYSQLI_ASSOC);
+        $r->close();
+    }
+}
+
+$gs+=['gym_name'=>'FitX Training Club Gym','gym_email'=>'','gym_phone'=>'','gym_address'=>'','gcash_number'=>'0917 123 4567','gcash_name'=>'FitX Training Club Gym','bank_name'=>'BDO','bank_account'=>'1234 5678 9012','bank_account_name'=>'FitX Training Club Gym','about_text'=>'','hours_weekday'=>'','hours_saturday'=>'','hours_sunday'=>'','facebook_url'=>'','instagram_url'=>''];
+
+if ($siteDraft !== null) {
+    $gs = array_merge($gs, $siteDraft);
+}
 
 $currentPlanPrices = membership_current_prices($conn);
 foreach (membership_price_setting_keys() as $days => $key) {
@@ -140,7 +339,6 @@ $gs['premium_price'] = $gs['monthly_price'] ?? '';
 
 $r=$conn->prepare("SELECT full_name,email FROM users WHERE id=?"); $r->bind_param("i",$admin_id); $r->execute(); $r->bind_result($_ap_full_name,$_ap_email); $ap=$r->fetch() ? ['full_name'=>$_ap_full_name,'email'=>$_ap_email] : null; $r->close();
 $r=$conn->query("SELECT COUNT(*) c FROM payments WHERE status='pending'"); $pending_payments=(int)$r->fetch_assoc()['c']; $r->close();
-$conn->close();
 ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
@@ -313,10 +511,11 @@ $conn->close();
     .form-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .field { min-width: 0; }
     .field label { display: block; font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--sub); margin-bottom: 5px; }
-    .field input, .field select { width: 100%; min-height: 38px; padding: 8px 11px; background: var(--card); border: 1px solid var(--border2); border-radius: 8px; color: var(--text); font-family: var(--font); font-size: 12.5px; outline: none; transition: border-color 0.15s, box-shadow 0.15s, background 0.2s; }
-    .field input::placeholder { color: var(--sub); opacity: 0.8; }
-    .field input:hover, .field select:hover { border-color: var(--border2); }
-    .field input:focus, .field select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .field input, .field select, .field textarea { width: 100%; min-height: 38px; padding: 8px 11px; background: var(--card); border: 1px solid var(--border2); border-radius: 8px; color: var(--text); font-family: var(--font); font-size: 12.5px; outline: none; transition: border-color 0.15s, box-shadow 0.15s, background 0.2s; }
+    .field textarea { min-height: 96px; resize: vertical; line-height: 1.5; }
+    .field input::placeholder, .field textarea::placeholder { color: var(--sub); opacity: 0.8; }
+    .field input:hover, .field select:hover, .field textarea:hover { border-color: var(--border2); }
+    .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
     .field input[readonly] { background: var(--panel); color: var(--sub); cursor: not-allowed; }
     .field input[readonly]:focus { border-color: var(--border2); box-shadow: none; }
     .field-hint { font-size: 10px; color: var(--sub); margin-top: 5px; line-height: 1.5; }
@@ -343,6 +542,17 @@ $conn->close();
     .switch input:checked + .switch-track .switch-knob { transform: translateX(16px); }
     .switch input:focus-visible + .switch-track { outline: 2px solid var(--accent); outline-offset: 2px; }
     .switch-label { font-size: 11px; font-weight: 600; color: var(--sub); white-space: nowrap; }
+
+    /* ===== STAFF PERMISSIONS ===== */
+    .perm-list { display: flex; flex-direction: column; }
+    .perm-item { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 13px 0; border-bottom: 1px solid var(--border); }
+    .perm-item:last-child { border-bottom: none; padding-bottom: 2px; }
+    .perm-copy { min-width: 0; }
+    .perm-name { font-size: 12.5px; font-weight: 700; color: var(--text); }
+    .perm-desc { font-size: 10.5px; color: var(--sub); margin-top: 3px; line-height: 1.5; }
+    .perm-accounts { margin-top: 12px; }
+    .perm-remove { min-height: 32px; padding: 6px 12px; background: transparent; border: 1px solid var(--red); border-radius: 7px; color: var(--red); font-family: var(--font); font-size: 11px; font-weight: 700; cursor: pointer; transition: background 0.15s; }
+    .perm-remove:hover { background: var(--red-soft); }
 
     /* ===== ASIDE WIDGETS ===== */
     .club-preview { display: flex; align-items: center; gap: 11px; padding-bottom: 13px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
@@ -446,18 +656,32 @@ $conn->close();
     <div class="side-group-label">Main</div>
     <a href="admin.php" class="side-link"><span class="side-ico" aria-hidden="true">⊞</span> Dashboard</a>
 
+    <?php if ($can_members || $can_payments): ?>
     <div class="side-group-label">Membership &amp; Sales</div>
+    <?php if ($can_members): ?>
     <a href="all_members.php" class="side-link"><span class="side-ico" aria-hidden="true">👥</span> Members</a>
+    <?php endif; ?>
+    <?php if ($can_payments): ?>
     <a href="payments.php" class="side-link"><span class="side-ico" aria-hidden="true">💳</span> Payments</a>
+    <?php endif; ?>
+    <?php endif; ?>
 
+    <?php if ($can_checkins): ?>
     <div class="side-group-label">Access &amp; Hardware</div>
     <a href="admin_access_codes.php" class="side-link"><span class="side-ico" aria-hidden="true">🔑</span> Access Codes</a>
     <a href="admin_enroll_rfid.php" class="side-link"><span class="side-ico" aria-hidden="true">🏷️</span> Enroll RFID</a>
     <a href="admin_checkin.php" class="side-link"><span class="side-ico" aria-hidden="true">🚪</span> Check-In Kiosk</a>
+    <?php endif; ?>
 
+    <?php if ($can_reports || $staff_settings_allowed): ?>
     <div class="side-group-label">System</div>
+    <?php if ($can_reports): ?>
     <a href="analytics.php" class="side-link"><span class="side-ico" aria-hidden="true">📊</span> Analytics</a>
+    <?php endif; ?>
+    <?php if ($staff_settings_allowed): ?>
     <a href="settings.php" class="side-link active" aria-current="page"><span class="side-ico" aria-hidden="true">⚙️</span> Settings</a>
+    <?php endif; ?>
+    <?php endif; ?>
   </nav>
   <div class="side-bottom">
     <div class="side-chip">
@@ -493,10 +717,11 @@ $conn->close();
 <div class="page-header">
   <div class="page-header-inner">
     <div class="page-header-copy">
-      <div class="banner-eyebrow">Admin — System</div>
+      <div class="banner-eyebrow"><?= $is_admin ? 'Admin' : 'Staff' ?> — System</div>
       <h1 class="banner-title">Settings</h1>
       <div class="banner-sub">Manage the club profile, your account, and system preferences</div>
     </div>
+    <?php if ($can_payments): ?>
     <div class="banner-right">
       <a class="header-chip" href="payments.php" title="Review pending payments">
         <span class="header-chip-ico" aria-hidden="true">⏳</span>
@@ -506,6 +731,7 @@ $conn->close();
         </span>
       </a>
     </div>
+    <?php endif; ?>
   </div>
 </div>
 
@@ -513,19 +739,27 @@ $conn->close();
   <?php if($success): ?><div class="alert-green">✓ <?= htmlspecialchars($success) ?></div><?php endif; ?>
   <?php if($error): ?><div class="alert-red">✗ <?= htmlspecialchars($error) ?></div><?php endif; ?>
 
+  <?php $default_tab = $staff_settings_allowed ? 'general' : 'profile'; ?>
   <div class="settings-tabs" id="settingsTabs">
     <div class="tabs" role="tablist" aria-label="Settings sections">
-      <button type="button" class="tab active" id="tab-general" role="tab" aria-controls="panel-general" aria-selected="true" data-tab="general"><span class="tab-ico" aria-hidden="true">🏢</span> General</button>
-      <button type="button" class="tab" id="tab-profile" role="tab" aria-controls="panel-profile" aria-selected="false" tabindex="-1" data-tab="profile"><span class="tab-ico" aria-hidden="true">👤</span> Profile</button>
+      <?php if ($staff_settings_allowed): ?>
+      <button type="button" class="tab<?= $default_tab === 'general' ? ' active' : '' ?>" id="tab-general" role="tab" aria-controls="panel-general" aria-selected="<?= $default_tab === 'general' ? 'true' : 'false' ?>"<?= $default_tab === 'general' ? '' : ' tabindex="-1"' ?> data-tab="general"><span class="tab-ico" aria-hidden="true">🏢</span> General</button>
+      <button type="button" class="tab" id="tab-website" role="tab" aria-controls="panel-website" aria-selected="false" tabindex="-1" data-tab="website"><span class="tab-ico" aria-hidden="true">🌐</span> Website</button>
+      <?php endif; ?>
+      <button type="button" class="tab<?= $default_tab === 'profile' ? ' active' : '' ?>" id="tab-profile" role="tab" aria-controls="panel-profile" aria-selected="<?= $default_tab === 'profile' ? 'true' : 'false' ?>"<?= $default_tab === 'profile' ? '' : ' tabindex="-1"' ?> data-tab="profile"><span class="tab-ico" aria-hidden="true">👤</span> Profile</button>
       <button type="button" class="tab" id="tab-security" role="tab" aria-controls="panel-security" aria-selected="false" tabindex="-1" data-tab="security"><span class="tab-ico" aria-hidden="true">🔒</span> Security</button>
+      <?php if ($is_admin): ?>
       <button type="button" class="tab" id="tab-system" role="tab" aria-controls="panel-system" aria-selected="false" tabindex="-1" data-tab="system"><span class="tab-ico" aria-hidden="true">🖥️</span> System</button>
+      <button type="button" class="tab" id="tab-permissions" role="tab" aria-controls="panel-permissions" aria-selected="false" tabindex="-1" data-tab="permissions"><span class="tab-ico" aria-hidden="true">🛡️</span> Staff Permissions</button>
+      <?php endif; ?>
     </div>
   </div>
 
   <div class="tab-panels">
 
+    <?php if ($staff_settings_allowed): ?>
     <!-- GENERAL -->
-    <section class="tab-panel active" id="panel-general" role="tabpanel" aria-labelledby="tab-general">
+    <section class="tab-panel<?= $default_tab === 'general' ? ' active' : '' ?>" id="panel-general" role="tabpanel" aria-labelledby="tab-general">
       <div class="settings-layout">
         <div class="section">
           <div class="section-head">
@@ -559,6 +793,7 @@ $conn->close();
                   </div>
                 </div>
 
+                <?php if ($is_admin): ?>
                 <div class="sec-label">Pricing</div>
                 <div class="info-box">These rates are served to the mobile app's Membership screen. The Monthly price is also used as the Premium price. Members can only read these prices — checkout always uses the server value.</div>
                 <?php if (!$currentPlanPrices): ?>
@@ -620,6 +855,9 @@ $conn->close();
                     <input type="text" id="bank_account_name" name="bank_account_name" value="<?= htmlspecialchars($gs['bank_account_name']) ?>" placeholder="FitX Training Club"/>
                   </div>
                 </div>
+                <?php else: ?>
+                <div class="info-box">Pricing, GCash, and bank details are restricted to administrators.</div>
+                <?php endif; ?>
               </div>
               <div class="form-actions">
                 <button type="submit" class="btn-primary">Save Changes</button>
@@ -643,29 +881,111 @@ $conn->close();
                   <div class="club-note">Premium membership</div>
                 </div>
               </div>
+              <?php if ($is_admin): ?>
               <div class="kv"><span>Monthly price</span><strong><?= $gs['monthly_price'] !== '' ? '₱' . htmlspecialchars($gs['monthly_price']) : '—' ?></strong></div>
               <div class="kv"><span>GCash</span><strong><?= htmlspecialchars($gs['gcash_number']) ?></strong></div>
               <div class="kv"><span>Bank</span><strong><?= htmlspecialchars($gs['bank_name']) ?></strong></div>
-              <div class="mini-note">These details appear on the public site and payment pages.</div>
+              <?php endif; ?>
+              <div class="mini-note">Only the gym name, contact info, opening hours, about text, and prices appear on the public site. GCash and bank details are never shown on the public site.</div>
             </div>
           </div>
         </aside>
       </div>
     </section>
 
-    <!-- PROFILE -->
-    <section class="tab-panel" id="panel-profile" role="tabpanel" aria-labelledby="tab-profile">
+    <!-- WEBSITE -->
+    <section class="tab-panel" id="panel-website" role="tabpanel" aria-labelledby="tab-website">
       <div class="settings-layout">
         <div class="section">
           <div class="section-head">
             <div class="section-head-main">
-              <span class="section-title"><span class="s-ico" aria-hidden="true">👤</span> Admin Profile</span>
+              <span class="section-title"><span class="s-ico" aria-hidden="true">🌐</span> Public Website</span>
+              <span class="section-sub">Content shown on index.php</span>
+            </div>
+          </div>
+          <div class="section-body">
+            <form method="POST">
+              <input type="hidden" name="update_site" value="1"/>
+              <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($settings_csrf); ?>"/>
+              <div class="form-stack">
+                <div class="field">
+                  <label for="about_text">About Text</label>
+                  <textarea id="about_text" name="about_text" maxlength="600" placeholder="Tell visitors about the gym..."><?= htmlspecialchars($gs['about_text']) ?></textarea>
+                  <div class="field-hint">Up to 600 characters. Shown in the About section of the public site.</div>
+                </div>
+
+                <div class="sec-label">Opening Hours</div>
+                <div class="form-grid three">
+                  <div class="field">
+                    <label for="hours_weekday">Monday – Friday</label>
+                    <input type="text" id="hours_weekday" name="hours_weekday" maxlength="40" value="<?= htmlspecialchars($gs['hours_weekday']) ?>" placeholder="6:00 AM – 9:00 PM"/>
+                  </div>
+                  <div class="field">
+                    <label for="hours_saturday">Saturday</label>
+                    <input type="text" id="hours_saturday" name="hours_saturday" maxlength="40" value="<?= htmlspecialchars($gs['hours_saturday']) ?>" placeholder="6:00 AM – 9:00 PM"/>
+                  </div>
+                  <div class="field">
+                    <label for="hours_sunday">Sunday</label>
+                    <input type="text" id="hours_sunday" name="hours_sunday" maxlength="40" value="<?= htmlspecialchars($gs['hours_sunday']) ?>" placeholder="Closed"/>
+                  </div>
+                </div>
+                <div class="field-hint">Use "Closed" or a time range such as 6:00 AM – 9:00 PM.</div>
+
+                <div class="sec-label">Social Links</div>
+                <div class="form-grid">
+                  <div class="field">
+                    <label for="facebook_url">Facebook URL</label>
+                    <input type="url" id="facebook_url" name="facebook_url" maxlength="200" value="<?= htmlspecialchars($gs['facebook_url']) ?>" placeholder="https://www.facebook.com/yourgym"/>
+                  </div>
+                  <div class="field">
+                    <label for="instagram_url">Instagram URL</label>
+                    <input type="url" id="instagram_url" name="instagram_url" maxlength="200" value="<?= htmlspecialchars($gs['instagram_url']) ?>" placeholder="https://www.instagram.com/yourgym"/>
+                  </div>
+                </div>
+                <div class="field-hint">Optional. Only https:// links are accepted. Links appear in the public footer when set.</div>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn-primary">Save Website</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <aside class="settings-aside">
+          <div class="section">
+            <div class="section-head">
+              <div class="section-head-main">
+                <span class="section-title"><span class="s-ico" aria-hidden="true">👁️</span> What Is Public</span>
+              </div>
+            </div>
+            <div class="section-body">
+              <ul class="tips">
+                <li>Gym name, contact info, opening hours, about text, and membership prices appear on the public site.</li>
+                <li>GCash and bank details are never shown on the public site.</li>
+                <li>Social links appear in the footer only when set.</li>
+                <li>Photos stay as static files in the images folder.</li>
+              </ul>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+    <?php endif; ?>
+
+    <!-- PROFILE -->
+    <section class="tab-panel<?= $default_tab === 'profile' ? ' active' : '' ?>" id="panel-profile" role="tabpanel" aria-labelledby="tab-profile">
+      <div class="settings-layout">
+        <div class="section">
+          <div class="section-head">
+            <div class="section-head-main">
+              <span class="section-title"><span class="s-ico" aria-hidden="true">👤</span> <?= $is_admin ? 'Admin' : 'Staff' ?> Profile</span>
               <span class="section-sub">Your login account</span>
             </div>
           </div>
           <div class="section-body">
             <form method="POST">
               <input type="hidden" name="update_profile" value="1"/>
+              <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($settings_csrf); ?>"/>
               <div class="form-stack">
                 <div class="form-grid">
                   <div class="field">
@@ -679,7 +999,7 @@ $conn->close();
                 </div>
                 <div class="field">
                   <label for="profile_role">Role</label>
-                  <input type="text" id="profile_role" value="Administrator" readonly/>
+                  <input type="text" id="profile_role" value="<?= htmlspecialchars(staff_role_label()) ?>" readonly/>
                 </div>
               </div>
               <div class="form-actions">
@@ -701,9 +1021,11 @@ $conn->close();
                 <div class="account-avatar"><?= strtoupper(substr($admin_name, 0, 1)) ?></div>
                 <div class="account-name"><?= htmlspecialchars($admin_name) ?></div>
                 <div class="account-email"><?= htmlspecialchars($ap['email']) ?></div>
-                <span class="role-pill">Administrator</span>
+                <span class="role-pill"><?= htmlspecialchars(staff_role_label()) ?></span>
               </div>
+              <?php if ($can_payments): ?>
               <div class="kv"><span>Pending payments</span><a href="payments.php"><?= $pending_payments ?></a></div>
+              <?php endif; ?>
               <div class="kv"><span>Account status</span><strong>Active</strong></div>
               <div class="mini-note">Changing your email updates the login used for this admin account.</div>
             </div>
@@ -730,6 +1052,7 @@ $conn->close();
           <div class="section-body">
             <form method="POST">
               <input type="hidden" name="change_password" value="1"/>
+              <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($settings_csrf); ?>"/>
               <div class="form-stack">
                 <div class="field">
                   <label for="current_password">Current Password</label>
@@ -774,6 +1097,7 @@ $conn->close();
       </div>
     </section>
 
+    <?php if ($is_admin): ?>
     <!-- SYSTEM -->
     <section class="tab-panel" id="panel-system" role="tabpanel" aria-labelledby="tab-system">
       <div class="settings-layout">
@@ -832,6 +1156,123 @@ $conn->close();
         </aside>
       </div>
     </section>
+
+    <!-- STAFF PERMISSIONS -->
+    <section class="tab-panel" id="panel-permissions" role="tabpanel" aria-labelledby="tab-permissions">
+      <div class="settings-layout">
+        <div class="section">
+          <div class="section-head">
+            <div class="section-head-main">
+              <span class="section-title"><span class="s-ico" aria-hidden="true">🛡️</span> Staff Access &amp; Permissions</span>
+              <span class="section-sub">Control what staff accounts can see and open</span>
+            </div>
+          </div>
+          <div class="section-body">
+            <form method="POST">
+              <input type="hidden" name="update_staff_permissions" value="1"/>
+              <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($settings_csrf); ?>"/>
+              <div class="perm-list">
+                <?php foreach (staff_permission_labels() as $module => $meta): ?>
+                  <?php
+                    $settingKey = staff_permission_modules()[$module] ?? '';
+                    $isOn = $settingKey !== '' && !empty($staffPerms[$settingKey]);
+                  ?>
+                  <div class="perm-item">
+                    <div class="perm-copy">
+                      <div class="perm-name"><?= htmlspecialchars($meta['label']) ?></div>
+                      <div class="perm-desc"><?= htmlspecialchars($meta['desc']) ?></div>
+                    </div>
+                    <label class="switch">
+                      <input type="checkbox" name="permissions[<?= htmlspecialchars($settingKey) ?>]" value="1"<?= $isOn ? ' checked' : '' ?>/>
+                      <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+                      <span class="switch-label"><?= $isOn ? 'Visible' : 'Hidden' ?></span>
+                    </label>
+                  </div>
+                <?php endforeach; ?>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="btn-primary">Save Staff Permissions</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <aside class="settings-aside">
+          <div class="section">
+            <div class="section-head">
+              <div class="section-head-main">
+                <span class="section-title"><span class="s-ico" aria-hidden="true">🔐</span> Admin-Only</span>
+              </div>
+            </div>
+            <div class="section-body">
+              <ul class="tips">
+                <li>Administrators always have full access.</li>
+                <li>Turning a module off hides its sidebar links and dashboard widgets from staff.</li>
+                <li>Direct URLs are blocked even when a link is hidden.</li>
+                <li>GCash, bank, pricing, staff accounts, and this permissions tab remain admin-only.</li>
+              </ul>
+              <div class="mini-note">Changes apply the next time a staff account loads a page.</div>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <div class="section perm-accounts">
+        <div class="section-head">
+          <div class="section-head-main">
+            <span class="section-title"><span class="s-ico" aria-hidden="true">👥</span> Staff Accounts</span>
+            <span class="section-sub">Create and remove front-desk logins</span>
+          </div>
+        </div>
+        <div class="section-body">
+          <form method="POST">
+            <input type="hidden" name="update_staff_account" value="1"/>
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($settings_csrf); ?>"/>
+            <div class="form-stack">
+              <div class="form-grid three">
+                <div class="field">
+                  <label for="staff_name">Full Name</label>
+                  <input type="text" id="staff_name" name="staff_name" placeholder="Front Desk Staff" required/>
+                </div>
+                <div class="field">
+                  <label for="staff_email">Email Address</label>
+                  <input type="email" id="staff_email" name="staff_email" placeholder="staff@fitx.com" required/>
+                </div>
+                <div class="field">
+                  <label for="staff_password">Temporary Password</label>
+                  <input type="password" id="staff_password" name="staff_password" placeholder="At least 6 characters" minlength="6" autocomplete="new-password" required/>
+                </div>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button type="submit" class="btn-primary">Create Staff Account</button>
+            </div>
+          </form>
+
+          <?php if (empty($staffAccounts)): ?>
+            <div class="info-box">No staff accounts yet. Create one above to give a front-desk employee limited panel access.</div>
+          <?php else: ?>
+            <div class="perm-list perm-accounts">
+              <?php foreach ($staffAccounts as $account): ?>
+                <div class="perm-item">
+                  <div class="perm-copy">
+                    <div class="perm-name"><?= htmlspecialchars($account['full_name']) ?></div>
+                    <div class="perm-desc"><?= htmlspecialchars($account['email']) ?> · added <?= date('M j, Y', strtotime($account['created_at'])) ?></div>
+                  </div>
+                  <form method="POST" onsubmit="return confirm('Remove this staff account?');">
+                    <input type="hidden" name="delete_staff_account" value="1"/>
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($settings_csrf); ?>"/>
+                    <input type="hidden" name="staff_id" value="<?= (int)$account['id'] ?>"/>
+                    <button type="submit" class="perm-remove">Remove</button>
+                  </form>
+                </div>
+              <?php endforeach; ?>
+            </div>
+          <?php endif; ?>
+        </div>
+      </div>
+    </section>
+    <?php endif; ?>
 
   </div>
 </div><!-- /.wrapper -->
@@ -916,12 +1357,13 @@ $conn->close();
   if (!root) return;
   var tabs = Array.prototype.slice.call(root.querySelectorAll('[role="tab"]'));
   var panels = Array.prototype.slice.call(document.querySelectorAll('.tab-panel'));
-  var names = ['general', 'profile', 'security', 'system'];
+  var names = tabs.map(function (t) { return t.getAttribute('data-tab'); });
+  var fallback = (root.querySelector('[role="tab"].active') || tabs[0]).getAttribute('data-tab');
   var KEY = 'fitx-settings-tab';
   function valid(name) { return names.indexOf(name) !== -1; }
   function saved() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
   function activate(name, focus) {
-    if (!valid(name)) name = 'general';
+    if (!valid(name)) name = fallback;
     tabs.forEach(function (t) {
       var on = t.getAttribute('data-tab') === name;
       t.classList.toggle('active', on);
@@ -935,7 +1377,7 @@ $conn->close();
     try { localStorage.setItem(KEY, name); } catch (e) {}
   }
   root.classList.add('tabs-ready');
-  activate(saved() || 'general');
+  activate(saved() || fallback);
   tabs.forEach(function (t, i) {
     t.addEventListener('click', function () { activate(t.getAttribute('data-tab')); });
     t.addEventListener('keydown', function (e) {
@@ -961,6 +1403,17 @@ $conn->close();
   });
 })();
 
+// Staff permission switches: keep the Visible/Hidden label in sync.
+(function () {
+  var inputs = document.querySelectorAll('#panel-permissions .switch input[type="checkbox"]');
+  Array.prototype.forEach.call(inputs, function (input) {
+    input.addEventListener('change', function () {
+      var label = input.parentNode.querySelector('.switch-label');
+      if (label) label.textContent = input.checked ? 'Visible' : 'Hidden';
+    });
+  });
+})();
+
 // Submit feedback: prevent accidental double submits without changing form behavior.
 (function () {
   var forms = document.querySelectorAll('form[method="POST"]');
@@ -981,15 +1434,3 @@ $conn->close();
 </script>
 </body>
 </html>
-
-<?php
-if ($_SERVER['REQUEST_METHOD']==='POST') {
-    $dc=new mysqli('localhost','root','','red iron');
-    if ($dc->connect_error) { http_response_code(500); exit('Database connection failed.'); }
-    if (isset($_POST['clear_workout_logs'])){$dc->query("DELETE FROM workout_logs");$dc->close();header('Location: settings.php?success=1');exit;}
-    if (isset($_POST['clear_body_metrics'])){$dc->query("DELETE FROM body_metrics");$dc->close();header('Location: settings.php?success=1');exit;}
-    if (isset($_POST['clear_messages'])){$dc->query("DELETE FROM messages");$dc->close();header('Location: settings.php?success=1');exit;}
-    if (isset($_POST['reset_premium'])){$dc->query("UPDATE users SET tier='basic',coach_id=NULL WHERE role='member'");$dc->close();header('Location: settings.php?success=1');exit;}
-    $dc->close();
-}
-?>

@@ -57,6 +57,21 @@ function membership_set_setting(mysqli $conn, string $key, string $value): bool
     return $ok;
 }
 
+function membership_get_setting(mysqli $conn, string $key, ?string $default = null): ?string
+{
+    $stmt = $conn->prepare("SELECT sval FROM gym_settings WHERE skey = ? LIMIT 1");
+    if (!$stmt) {
+        return $default;
+    }
+    $stmt->bind_param("s", $key);
+    $stmt->execute();
+    $stmt->bind_result($value);
+    $found = $stmt->fetch();
+    $stmt->close();
+
+    return $found ? (string) $value : $default;
+}
+
 /**
  * Mirror membership_plans prices into the named gym_settings keys.
  *

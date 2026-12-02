@@ -1,10 +1,55 @@
 <?php
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/guard.php';
-if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'admin') {
-    header('Location: ../index.php'); exit;
+staff_require_access('checkins');
+
+// Staff-only, read-only JSON lookup for the kiosk result screen. Resolves the
+// scanned card to its member so the confirmation screen can show the uploaded
+// profile photo (users.photo_url) and membership tier. Prepared statement.
+if (isset($_GET['lookup_photo'])) {
+    header('Content-Type: application/json; charset=utf-8');
+    $payload = ['success' => false, 'name' => '', 'photo_url' => '', 'tier' => ''];
+    $lookup_card = isset($_GET['card']) && is_string($_GET['card']) ? trim($_GET['card']) : '';
+
+    if ($lookup_card !== '') {
+        $lookupStmt = $conn->prepare("SELECT full_name, photo_url, tier FROM users WHERE rfid_card_id = ? LIMIT 1");
+        if ($lookupStmt) {
+            $lookupStmt->bind_param("s", $lookup_card);
+            $lookupStmt->execute();
+            $lookupRow = $lookupStmt->get_result()->fetch_assoc();
+            $lookupStmt->close();
+
+            if ($lookupRow) {
+                $photo = trim((string)($lookupRow['photo_url'] ?? ''));
+                if ($photo !== '') {
+                    if (preg_match('~^(?:https?:)?//~i', $photo) || substr($photo, 0, 1) === '/') {
+                        // External URL (e.g. Google avatar) or site-absolute path.
+                    } elseif (preg_match('~^[a-z0-9_\-./]+$~i', $photo) && strpos($photo, '..') === false) {
+                        // Uploads are stored web-relative to the project root.
+                        $photo = '../' . ltrim($photo, './');
+                    } else {
+                        $photo = '';
+                    }
+                }
+                $payload = [
+                    'success'   => true,
+                    'name'      => (string)$lookupRow['full_name'],
+                    'photo_url' => $photo,
+                    'tier'      => (string)($lookupRow['tier'] ?? ''),
+                ];
+            }
+        }
+    }
+
+    echo json_encode($payload);
+    exit;
 }
+
 $admin_name = $_SESSION['full_name'] ?? 'Admin';
+$can_members = staff_can_access('members');
+$can_payments = staff_can_access('payments');
+$can_reports = staff_can_access('reports');
+$can_settings = staff_can_access('settings');
 ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
@@ -44,6 +89,9 @@ $admin_name = $_SESSION['full_name'] ?? 'Admin';
       --accent-border: rgba(255, 87, 34, 0.28);
       --red:           #DC2626;
       --red-soft:      rgba(220, 38, 38, 0.09);
+      --green:         #16A34A;
+      --green-soft:    rgba(22, 163, 74, 0.10);
+      --green-border:  rgba(22, 163, 74, 0.28);
       --shadow-sm:     0 1px 2px rgba(15, 23, 42, 0.04);
       --kiosk-glow:    rgba(255, 87, 34, 0.06);
       --sidebar-w: 244px;
@@ -65,6 +113,9 @@ $admin_name = $_SESSION['full_name'] ?? 'Admin';
       --accent-border: rgba(255, 87, 34, 0.40);
       --red:           #F23F43;
       --red-soft:      rgba(242, 63, 67, 0.14);
+      --green:         #23A55A;
+      --green-soft:    rgba(35, 165, 90, 0.14);
+      --green-border:  rgba(35, 165, 90, 0.40);
       --shadow-sm:     0 1px 2px rgba(0, 0, 0, 0.18);
       --kiosk-glow:    rgba(255, 87, 34, 0.09);
       color-scheme: dark;
@@ -187,6 +238,70 @@ $admin_name = $_SESSION['full_name'] ?? 'Admin';
       50% { opacity: 0.35; text-shadow: 0 0 14px rgba(255, 87, 34, 0.28); }
     }
 
+    /* ===== VERIFIED MEMBER RESULT ===== */
+    .result-avatar {
+      position: relative;
+      width: clamp(112px, 30vw, 128px);
+      height: clamp(112px, 30vw, 128px);
+      margin: 0 auto 18px;
+      border-radius: 50%;
+      background: var(--panel);
+      box-shadow: 0 0 0 3px var(--green), 0 0 0 9px var(--green-soft), 0 16px 34px rgba(15, 23, 42, 0.16);
+      animation: popIn 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+    }
+    html[data-theme="dark"] .result-avatar { box-shadow: 0 0 0 3px var(--green), 0 0 0 9px var(--green-soft), 0 16px 34px rgba(0, 0, 0, 0.42); }
+    #resultPhoto {
+      width: 100%; height: 100%; border-radius: 50%; object-fit: cover;
+      display: block; background: var(--panel);
+    }
+    .avatar-fallback {
+      width: 100%; height: 100%; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      background: linear-gradient(135deg, var(--accent), var(--accent-hover));
+      color: #fff; font-size: clamp(34px, 9vw, 44px); font-weight: 800;
+      letter-spacing: 0.04em; text-transform: uppercase;
+    }
+    .verified-badge {
+      position: absolute; right: -3px; bottom: -3px;
+      width: clamp(30px, 8.4vw, 36px); height: clamp(30px, 8.4vw, 36px);
+      border-radius: 50%;
+      background: var(--green); color: #fff;
+      display: flex; align-items: center; justify-content: center;
+      font-size: clamp(14px, 4vw, 17px); font-weight: 800; line-height: 1;
+      border: 3px solid var(--card);
+      box-shadow: 0 5px 14px rgba(0, 0, 0, 0.24);
+    }
+    .result-avatar[hidden], #resultPhoto[hidden], .avatar-fallback[hidden] { display: none; }
+    .photo-note { margin: -9px auto 14px; font-size: 11.5px; font-weight: 500; color: var(--sub); }
+    .photo-note[hidden] { display: none; }
+    .result-meta {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+      gap: 8px 10px; margin: 0 auto 10px; max-width: 480px;
+      font-size: clamp(12.5px, 3.5vw, 14.5px); font-weight: 600; color: var(--muted);
+    }
+    .result-meta[hidden] { display: none; }
+    .result-verified { display: inline-flex; align-items: center; gap: 5px; color: var(--green); font-weight: 700; }
+    .result-verified .tick {
+      width: 16px; height: 16px; border-radius: 50%;
+      background: var(--green); color: #fff;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 800; line-height: 1;
+    }
+    .meta-sep { color: var(--border2); }
+    .badge-tier, .badge-active {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 9px; border-radius: 999px;
+      font-size: 10px; font-weight: 800; letter-spacing: 0.07em;
+      text-transform: uppercase; line-height: 1.5; white-space: nowrap;
+    }
+    .badge-tier { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); }
+    .badge-active { background: var(--green-soft); color: var(--green); border: 1px solid var(--green-border); }
+    .badge-tier[hidden], .badge-active[hidden] { display: none; }
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.92); }
+      to   { opacity: 1; transform: scale(1); }
+    }
+
     #cardInput { position: fixed; top: 50%; left: 50%; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 
     /* ===== RESPONSIVE ===== */
@@ -242,18 +357,30 @@ $admin_name = $_SESSION['full_name'] ?? 'Admin';
     <div class="side-group-label">Main</div>
     <a href="admin.php" class="side-link"><span class="side-ico" aria-hidden="true">⊞</span> Dashboard</a>
 
+    <?php if ($can_members || $can_payments): ?>
     <div class="side-group-label">Membership &amp; Sales</div>
+    <?php if ($can_members): ?>
     <a href="all_members.php" class="side-link"><span class="side-ico" aria-hidden="true">👥</span> Members</a>
+    <?php endif; ?>
+    <?php if ($can_payments): ?>
     <a href="payments.php" class="side-link"><span class="side-ico" aria-hidden="true">💳</span> Payments</a>
+    <?php endif; ?>
+    <?php endif; ?>
 
     <div class="side-group-label">Access &amp; Hardware</div>
     <a href="admin_access_codes.php" class="side-link"><span class="side-ico" aria-hidden="true">🔑</span> Access Codes</a>
     <a href="admin_enroll_rfid.php" class="side-link"><span class="side-ico" aria-hidden="true">🏷️</span> Enroll RFID</a>
     <a href="admin_checkin.php" class="side-link active" aria-current="page"><span class="side-ico" aria-hidden="true">🚪</span> Check-In Kiosk</a>
 
+    <?php if ($can_reports || $can_settings): ?>
     <div class="side-group-label">System</div>
+    <?php if ($can_reports): ?>
     <a href="analytics.php" class="side-link"><span class="side-ico" aria-hidden="true">📊</span> Analytics</a>
+    <?php endif; ?>
+    <?php if ($can_settings): ?>
     <a href="settings.php" class="side-link"><span class="side-ico" aria-hidden="true">⚙️</span> Settings</a>
+    <?php endif; ?>
+    <?php endif; ?>
   </nav>
   <div class="side-bottom">
     <div class="side-chip">
@@ -300,8 +427,21 @@ $admin_name = $_SESSION['full_name'] ?? 'Admin';
     <div class="idle-text">Waiting for RFID scan…</div>
   </div>
   <div id="resultView" class="kiosk" style="display:none;">
+    <div class="result-avatar" id="resultAvatar" hidden>
+      <img id="resultPhoto" alt="" hidden/>
+      <div class="avatar-fallback" id="resultInitials" aria-hidden="true"></div>
+      <span class="verified-badge" aria-hidden="true">✓</span>
+    </div>
+    <p class="photo-note" id="photoNote" hidden>No profile photo on file</p>
     <div class="icon" id="resultIcon"></div>
     <h1 id="resultTitle"></h1>
+    <div class="result-meta" id="resultMeta" hidden>
+      <span class="result-verified"><span class="tick" aria-hidden="true">✓</span>Identity Verified</span>
+      <span class="meta-sep" aria-hidden="true">•</span>
+      <span id="resultChecktime"></span>
+      <span class="badge-tier" id="resultTier" hidden></span>
+      <span class="badge-active" id="resultExpiry" hidden></span>
+    </div>
     <h2 id="resultSubtitle"></h2>
   </div>
 </div>
@@ -318,8 +458,56 @@ $admin_name = $_SESSION['full_name'] ?? 'Admin';
   const resultIcon = document.getElementById('resultIcon');
   const resultTitle = document.getElementById('resultTitle');
   const resultSubtitle = document.getElementById('resultSubtitle');
+  const resultAvatar = document.getElementById('resultAvatar');
+  const resultPhoto = document.getElementById('resultPhoto');
+  const resultInitials = document.getElementById('resultInitials');
+  const resultMeta = document.getElementById('resultMeta');
+  const resultChecktime = document.getElementById('resultChecktime');
+  const resultTier = document.getElementById('resultTier');
+  const resultExpiry = document.getElementById('resultExpiry');
+  const photoNote = document.getElementById('photoNote');
 
   let resetTimer = null;
+  let resultSeq = 0;
+
+  function initialsOf(name) {
+    const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return '?';
+    const first = parts[0].charAt(0);
+    const last = parts.length > 1 ? parts[parts.length - 1].charAt(0) : '';
+    return (first + last).toUpperCase();
+  }
+
+  function prettyTier(tier) {
+    const t = String(tier || '').trim();
+    if (!t) return '';
+    return t.replace(/[_-]+/g, ' ').replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); });
+  }
+
+  function prettyExpiry(value) {
+    if (!value) return '';
+    const d = new Date(String(value).replace(' ', 'T'));
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+
+  function showMonogram(name, withNote) {
+    resultPhoto.onerror = null;
+    resultPhoto.removeAttribute('src');
+    resultPhoto.hidden = true;
+    resultInitials.textContent = initialsOf(name);
+    resultInitials.hidden = false;
+    photoNote.hidden = !withNote;
+  }
+
+  function showPhoto(url, name) {
+    resultPhoto.onerror = function () { showMonogram(name, true); };
+    resultInitials.hidden = true;
+    photoNote.hidden = true;
+    resultPhoto.alt = 'Profile photo of ' + name;
+    resultPhoto.hidden = false;
+    resultPhoto.src = url;
+  }
 
   function refocus() { input.focus(); }
   document.addEventListener('click', refocus);
@@ -327,11 +515,13 @@ $admin_name = $_SESSION['full_name'] ?? 'Admin';
   refocus();
 
   function showResult(status, title, subtitle) {
+    resultSeq += 1;
     stage.className = 'kiosk-stage ' + status;
     idleView.style.display = 'none';
     resultView.style.display = 'block';
     resultTitle.textContent = title;
     resultSubtitle.textContent = subtitle;
+    resultSubtitle.style.display = subtitle ? '' : 'none';
 
     const icons = {
       granted: '✅',
@@ -340,17 +530,72 @@ $admin_name = $_SESSION['full_name'] ?? 'Admin';
       checked_out: '👋',
       too_early: '⏳'
     };
+    resultIcon.style.display = 'flex';
     resultIcon.textContent = icons[status] || '❓';
+
+    resultAvatar.hidden = true;
+    resultMeta.hidden = true;
+    photoNote.hidden = true;
 
     clearTimeout(resetTimer);
     const duration = status === 'too_early' ? 6000 : 4000;
     resetTimer = setTimeout(resetToIdle, duration);
   }
 
+  function showGranted(cardId, name, expiresAt) {
+    const checkedAt = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    showResult('granted', 'Welcome, ' + name + '!', '');
+    const seq = resultSeq;
+
+    resultIcon.style.display = 'none';
+    resultAvatar.hidden = false;
+    resultMeta.hidden = false;
+    resultChecktime.textContent = 'Checked in at ' + checkedAt;
+
+    const expiry = prettyExpiry(expiresAt);
+    resultExpiry.textContent = expiry ? 'Active until ' + expiry : '';
+    resultExpiry.hidden = !expiry;
+
+    resultTier.textContent = '';
+    resultTier.hidden = true;
+
+    showMonogram(name, false);
+
+    fetch('admin_checkin.php?lookup_photo=1&card=' + encodeURIComponent(cardId), {
+      headers: { 'Accept': 'application/json' },
+      cache: 'no-store'
+    })
+      .then(function (res) { return res.json(); })
+      .then(function (info) {
+        if (seq !== resultSeq) return;
+        if (!info || !info.success) return;
+
+        const tier = prettyTier(info.tier);
+        if (tier) {
+          resultTier.textContent = tier + ' Member';
+          resultTier.hidden = false;
+        }
+
+        if (info.photo_url) {
+          showPhoto(info.photo_url, name);
+        } else {
+          photoNote.hidden = false;
+        }
+      })
+      .catch(function () {});
+  }
+
   function resetToIdle() {
+    resultSeq += 1;
     stage.className = 'kiosk-stage';
     resultView.style.display = 'none';
     idleView.style.display = 'block';
+    resultPhoto.onerror = null;
+    resultPhoto.removeAttribute('src');
+    resultPhoto.hidden = true;
+    photoNote.hidden = true;
+    resultMeta.hidden = true;
+    resultAvatar.hidden = true;
     input.value = '';
     refocus();
   }
@@ -370,7 +615,7 @@ $admin_name = $_SESSION['full_name'] ?? 'Admin';
         const data = await res.json();
 
         if (data.status === 'granted') {
-          showResult('granted', 'Welcome, ' + (data.name || 'Member') + '!', data.message || 'Access granted');
+          showGranted(cardId, data.name || 'Member', data.expires_at || '');
         } else if (data.status === 'denied') {
           showResult('denied', data.name || 'Access Denied', data.message || 'Membership expired or inactive');
         } else if (data.status === 'checked_out') {

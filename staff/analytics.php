@@ -1,58 +1,253 @@
 <?php
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/guard.php';
-if (!isset($_SESSION['user_id'])) { header('Location: ../index.php'); exit; }
-if (($_SESSION['role'] ?? '') !== 'admin') { header('Location: ../index.php'); exit; }
+staff_require_access('reports');
 $admin_name = $_SESSION['full_name'] ?? 'Admin';
+$can_members = staff_can_access('members');
+$can_payments = staff_can_access('payments');
+$can_checkins = staff_can_access('checkins');
+$can_settings = staff_can_access('settings');
 
-$r=$conn->query("SELECT COUNT(*) c FROM users WHERE role='member'"); $total_members=(int)$r->fetch_assoc()['c']; $r->close();
-$r=$conn->query("SELECT COUNT(*) c FROM users WHERE role='member' AND MONTH(created_at)=MONTH(NOW()) AND YEAR(created_at)=YEAR(NOW())"); $new_members_month=(int)$r->fetch_assoc()['c']; $r->close();
-$r=$conn->query("SELECT COUNT(*) c FROM users WHERE role='member' AND MONTH(created_at)=MONTH(NOW()-INTERVAL 1 MONTH) AND YEAR(created_at)=YEAR(NOW()-INTERVAL 1 MONTH)"); $new_members_last=(int)$r->fetch_assoc()['c']; $r->close();
-$r=$conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='paid' AND MONTH(paid_at)=MONTH(NOW()) AND YEAR(paid_at)=YEAR(NOW())"); $revenue_month=(float)$r->fetch_assoc()['t']; $r->close();
-$r=$conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='paid' AND MONTH(paid_at)=MONTH(NOW()-INTERVAL 1 MONTH) AND YEAR(paid_at)=YEAR(NOW()-INTERVAL 1 MONTH)"); $revenue_last=(float)$r->fetch_assoc()['t']; $r->close();
-$r=$conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='paid'"); $revenue_total=(float)$r->fetch_assoc()['t']; $r->close();
-$r=$conn->query("SELECT COUNT(*) c FROM payments WHERE status='pending'"); $pending_payments=(int)$r->fetch_assoc()['c']; $r->close();
-$r=$conn->query("SELECT COUNT(*) c FROM workout_logs WHERE MONTH(logged_at)=MONTH(NOW()) AND YEAR(logged_at)=YEAR(NOW())"); $workouts_month=(int)$r->fetch_assoc()['c']; $r->close();
+// ---- Prepared-query helpers ------------------------------------------------
+function analytics_rows($conn, $sql, $types = '', $params = []) {
+    $stmt = $conn->prepare($sql);
+    if (!$stmt) {
+        return [];
+    }
+    if ($types !== '' && $params) {
+        $stmt->bind_param($types, ...$params);
+    }
+    $stmt->execute();
+    $result = $stmt->get_result();
+    $rows = $result ? $result->fetch_all(MYSQLI_ASSOC) : [];
+    $stmt->close();
+    return $rows;
+}
 
-// Charts data
-$r=$conn->query("SELECT DATE_FORMAT(created_at,'%b') mn, DATE_FORMAT(created_at,'%Y-%m') mk, COUNT(*) c FROM users WHERE role='member' AND created_at>=DATE_SUB(NOW(),INTERVAL 6 MONTH) GROUP BY mk,mn ORDER BY mk ASC");
-$reg_raw=$r->fetch_all(MYSQLI_ASSOC); $r->close();
-$reg_data=[]; for($i=5;$i>=0;$i--){$k=date('Y-m',strtotime("-$i months"));$reg_data[$k]=['n'=>date('M',strtotime("-$i months")),'c'=>0];}
-foreach($reg_raw as $row){if(isset($reg_data[$row['mk']]))$reg_data[$row['mk']]['c']=$row['c'];}
-$reg_max=max(array_column($reg_data,'c')?:[1]);
+function analytics_value($conn, $sql, $types = '', $params = [], $default = 0) {
+    $rows = analytics_rows($conn, $sql, $types, $params);
+    if (!$rows) {
+        return $default;
+    }
+    $value = reset($rows[0]);
+    return $value === null ? $default : $value;
+}
 
-$r=$conn->query("SELECT DATE_FORMAT(paid_at,'%b') mn, DATE_FORMAT(paid_at,'%Y-%m') mk, SUM(amount) t FROM payments WHERE status='paid' AND paid_at>=DATE_SUB(NOW(),INTERVAL 6 MONTH) GROUP BY mk,mn ORDER BY mk ASC");
-$rev_raw=$r->fetch_all(MYSQLI_ASSOC); $r->close();
-$rev_data=[]; for($i=5;$i>=0;$i--){$k=date('Y-m',strtotime("-$i months"));$rev_data[$k]=['n'=>date('M',strtotime("-$i months")),'t'=>0];}
-foreach($rev_raw as $row){if(isset($rev_data[$row['mk']]))$rev_data[$row['mk']]['t']=(float)$row['t'];}
-$rev_max=max(array_column($rev_data,'t')?:[1]);
+// ---- Date ranges -----------------------------------------------------------
+$now = new DateTimeImmutable('now');
+$today = $now->setTime(0, 0, 0);
+$tomorrow = $today->modify('+1 day');
+$yesterday = $today->modify('-1 day');
+$week_start = $today->modify('-' . ((int)$today->format('N') - 1) . ' days');
+$next_week = $week_start->modify('+7 days');
+$month_start = $today->modify('first day of this month');
+$next_month = $month_start->modify('+1 month');
+$prev_month_start = $month_start->modify('-1 month');
+$chart_start = $month_start->modify('-5 months');
 
-$r=$conn->query("SELECT DATE_FORMAT(logged_at,'%b') mn, DATE_FORMAT(logged_at,'%Y-%m') mk, COUNT(*) c FROM workout_logs WHERE logged_at>=DATE_SUB(NOW(),INTERVAL 6 MONTH) GROUP BY mk,mn ORDER BY mk ASC");
-$wk_raw=$r->fetch_all(MYSQLI_ASSOC); $r->close();
-$wk_data=[]; for($i=5;$i>=0;$i--){$k=date('Y-m',strtotime("-$i months"));$wk_data[$k]=['n'=>date('M',strtotime("-$i months")),'c'=>0];}
-foreach($wk_raw as $row){if(isset($wk_data[$row['mk']]))$wk_data[$row['mk']]['c']=$row['c'];}
-$wk_max=max(array_column($wk_data,'c')?:[1]);
+$sql_start = $chart_start->format('Y-m-d H:i:s');
+$sql_end = $next_month->format('Y-m-d H:i:s');
 
-$r=$conn->query("SELECT u.full_name,COUNT(w.id) wc FROM users u JOIN workout_logs w ON w.user_id=u.id WHERE u.role='member' GROUP BY u.id,u.full_name ORDER BY wc DESC LIMIT 5");
-$top_members=$r->fetch_all(MYSQLI_ASSOC); $r->close();
+// ---- Core metrics ----------------------------------------------------------
+$total_members = (int)analytics_value($conn, "SELECT COUNT(*) AS c FROM users WHERE role = 'member'");
+$new_members_month = (int)analytics_value($conn, "SELECT COUNT(*) AS c FROM users WHERE role = 'member' AND created_at >= ? AND created_at < ?", 'ss', [$month_start->format('Y-m-d H:i:s'), $sql_end]);
+$new_members_last = (int)analytics_value($conn, "SELECT COUNT(*) AS c FROM users WHERE role = 'member' AND created_at >= ? AND created_at < ?", 'ss', [$prev_month_start->format('Y-m-d H:i:s'), $month_start->format('Y-m-d H:i:s')]);
+$revenue_month = (float)analytics_value($conn, "SELECT COALESCE(SUM(amount), 0) AS t FROM payments WHERE status = 'paid' AND paid_at >= ? AND paid_at < ?", 'ss', [$month_start->format('Y-m-d H:i:s'), $sql_end]);
+$revenue_last = (float)analytics_value($conn, "SELECT COALESCE(SUM(amount), 0) AS t FROM payments WHERE status = 'paid' AND paid_at >= ? AND paid_at < ?", 'ss', [$prev_month_start->format('Y-m-d H:i:s'), $month_start->format('Y-m-d H:i:s')]);
+$revenue_total = (float)analytics_value($conn, "SELECT COALESCE(SUM(amount), 0) AS t FROM payments WHERE status = 'paid'");
+$pending_payments = (int)analytics_value($conn, "SELECT COUNT(*) AS c FROM payments WHERE status = 'pending'");
+$workouts_month = (int)analytics_value($conn, "SELECT COUNT(*) AS c FROM workout_logs WHERE logged_at >= ? AND logged_at < ?", 'ss', [$month_start->format('Y-m-d H:i:s'), $sql_end]);
 
-$r=$conn->query("SELECT exercise,COUNT(*) c FROM workout_logs GROUP BY exercise ORDER BY c DESC LIMIT 6");
-$top_exercises=$r->fetch_all(MYSQLI_ASSOC); $r->close();
+// ---- Monthly chart series (new members + workouts) ------------------------
+$reg_raw = analytics_rows($conn, "SELECT DATE_FORMAT(created_at, '%Y-%m') AS mk, COUNT(*) AS c FROM users WHERE role = 'member' AND created_at >= ? AND created_at < ? GROUP BY mk ORDER BY mk ASC", 'ss', [$sql_start, $sql_end]);
+$reg_data = [];
+for ($i = 5; $i >= 0; $i--) {
+    $m = $month_start->modify("-$i months");
+    $reg_data[$m->format('Y-m')] = ['n' => $m->format('M'), 'c' => 0];
+}
+foreach ($reg_raw as $row) {
+    if (isset($reg_data[$row['mk']])) {
+        $reg_data[$row['mk']]['c'] = (int)$row['c'];
+    }
+}
 
-$rev_diff=$revenue_month-$revenue_last;
-$rev_diff_pct=$revenue_last>0?round(($rev_diff/$revenue_last)*100):0;
-$mem_diff=$new_members_month-$new_members_last;
-$avg_workouts=$total_members>0?round($workouts_month/$total_members,1):0;
+$wk_raw = analytics_rows($conn, "SELECT DATE_FORMAT(logged_at, '%Y-%m') AS mk, COUNT(*) AS c FROM workout_logs WHERE logged_at >= ? AND logged_at < ? GROUP BY mk ORDER BY mk ASC", 'ss', [$sql_start, $sql_end]);
+$wk_data = [];
+for ($i = 5; $i >= 0; $i--) {
+    $m = $month_start->modify("-$i months");
+    $wk_data[$m->format('Y-m')] = ['n' => $m->format('M'), 'c' => 0];
+}
+foreach ($wk_raw as $row) {
+    if (isset($wk_data[$row['mk']])) {
+        $wk_data[$row['mk']]['c'] = (int)$row['c'];
+    }
+}
 
-// New members this month
-$r=$conn->query("SELECT full_name,email,created_at FROM users WHERE role='member' AND MONTH(created_at)=MONTH(NOW()) AND YEAR(created_at)=YEAR(NOW()) ORDER BY created_at DESC");
-$new_this_month=$r->fetch_all(MYSQLI_ASSOC); $r->close();
+$top_members = analytics_rows($conn, "SELECT u.full_name, COUNT(w.id) AS wc FROM users u JOIN workout_logs w ON w.user_id = u.id WHERE u.role = 'member' GROUP BY u.id, u.full_name ORDER BY wc DESC LIMIT 5");
+$top_exercises = analytics_rows($conn, "SELECT exercise, COUNT(*) AS c FROM workout_logs GROUP BY exercise ORDER BY c DESC LIMIT 6");
 
-// Revenue summary
-$r=$conn->query("SELECT DATE_FORMAT(paid_at,'%M %Y') ml, SUM(amount) t, COUNT(*) tx FROM payments WHERE status='paid' GROUP BY DATE_FORMAT(paid_at,'%Y-%m') ORDER BY paid_at DESC LIMIT 8");
-$rev_summary=$r->fetch_all(MYSQLI_ASSOC); $r->close();
+$rev_diff = $revenue_month - $revenue_last;
+$rev_diff_pct = $revenue_last > 0 ? (int)round(($rev_diff / $revenue_last) * 100) : 0;
+$mem_diff = $new_members_month - $new_members_last;
+$avg_workouts = $total_members > 0 ? round($workouts_month / $total_members, 1) : 0;
 
-$conn->close();
+$new_this_month = analytics_rows($conn, "SELECT full_name, email, created_at FROM users WHERE role = 'member' AND created_at >= ? AND created_at < ? ORDER BY created_at DESC", 'ss', [$month_start->format('Y-m-d H:i:s'), $sql_end]);
+
+// ---- Revenue periods: daily / weekly / monthly ----------------------------
+$period_config = [
+    'daily' => [
+        'series_start' => $today->modify('-13 days'),
+        'series_end' => $tomorrow,
+        'buckets' => 14,
+        'card_label' => 'Revenue Today',
+        'period_label' => 'Today',
+        'range_label' => $today->format('M j, Y'),
+        'series_label' => 'Last 14 days · ' . $today->modify('-13 days')->format('M j') . ' – ' . $today->format('M j, Y'),
+        'prev_label' => 'vs yesterday',
+        'total_label' => 'Today Total',
+        'unit' => 'day',
+        'unit_plural' => 'days',
+    ],
+    'weekly' => [
+        'series_start' => $week_start->modify('-7 weeks'),
+        'series_end' => $next_week,
+        'buckets' => 8,
+        'card_label' => 'Revenue This Week',
+        'period_label' => 'This Week',
+        'range_label' => $week_start->format('M j') . ' – ' . $week_start->modify('+6 days')->format('M j, Y'),
+        'series_label' => 'Last 8 weeks · ' . $week_start->modify('-7 weeks')->format('M j') . ' – ' . $week_start->modify('+6 days')->format('M j, Y'),
+        'prev_label' => 'vs last week',
+        'total_label' => 'This Week Total',
+        'unit' => 'week',
+        'unit_plural' => 'weeks',
+    ],
+    'monthly' => [
+        'series_start' => $month_start->modify('-5 months'),
+        'series_end' => $next_month,
+        'buckets' => 6,
+        'card_label' => 'Revenue This Month',
+        'period_label' => 'This Month',
+        'range_label' => $month_start->format('F Y'),
+        'series_label' => 'Last 6 months · ' . $month_start->modify('-5 months')->format('F Y') . ' – ' . $month_start->format('F Y'),
+        'prev_label' => 'vs last month',
+        'total_label' => 'This Month Total',
+        'unit' => 'month',
+        'unit_plural' => 'months',
+    ],
+];
+
+$period_sql = [
+    'daily' => "SELECT DATE(paid_at) AS bucket, SUM(amount) AS total, COUNT(*) AS tx
+                FROM payments
+                WHERE status = 'paid' AND paid_at >= ? AND paid_at < ?
+                GROUP BY DATE(paid_at) ORDER BY bucket ASC",
+    'weekly' => "SELECT DATE_FORMAT(DATE_SUB(paid_at, INTERVAL WEEKDAY(paid_at) DAY), '%Y-%m-%d') AS bucket,
+                        SUM(amount) AS total, COUNT(*) AS tx
+                 FROM payments
+                 WHERE status = 'paid' AND paid_at >= ? AND paid_at < ?
+                 GROUP BY bucket ORDER BY bucket ASC",
+    'monthly' => "SELECT DATE_FORMAT(paid_at, '%Y-%m') AS bucket, SUM(amount) AS total, COUNT(*) AS tx
+                  FROM payments
+                  WHERE status = 'paid' AND paid_at >= ? AND paid_at < ?
+                  GROUP BY bucket ORDER BY bucket ASC",
+];
+
+$rev_series = [];
+$rev_breakdown = [];
+foreach ($period_config as $period_key => $period) {
+    $raw = analytics_rows(
+        $conn,
+        $period_sql[$period_key],
+        'ss',
+        [$period['series_start']->format('Y-m-d H:i:s'), $period['series_end']->format('Y-m-d H:i:s')]
+    );
+    $bucket_map = [];
+    foreach ($raw as $row) {
+        $bucket_map[(string)$row['bucket']] = ['total' => (float)$row['total'], 'tx' => (int)$row['tx']];
+    }
+
+    $labels = [];
+    $values = [];
+    $full_labels = [];
+    $rows_out = [];
+    for ($i = $period['buckets'] - 1; $i >= 0; $i--) {
+        if ($period_key === 'daily') {
+            $bucket = $today->modify("-$i days");
+            $bucket_key = $bucket->format('Y-m-d');
+            $label = $bucket->format('M j');
+            $full = $bucket->format('M j, Y');
+            $row_label = $full;
+        } elseif ($period_key === 'weekly') {
+            $bucket = $week_start->modify("-$i weeks");
+            $bucket_key = $bucket->format('Y-m-d');
+            $label = $bucket->format('M j');
+            $full = $bucket->format('M j') . ' – ' . $bucket->modify('+6 days')->format('M j, Y');
+            $row_label = $full;
+        } else {
+            $bucket = $month_start->modify("-$i months");
+            $bucket_key = $bucket->format('Y-m');
+            $label = $bucket->format('M');
+            $full = $bucket->format('F Y');
+            $row_label = $full;
+        }
+        $total = isset($bucket_map[$bucket_key]) ? (float)$bucket_map[$bucket_key]['total'] : 0.0;
+        $tx = isset($bucket_map[$bucket_key]) ? (int)$bucket_map[$bucket_key]['tx'] : 0;
+        $labels[] = $label;
+        $values[] = $total;
+        $full_labels[] = $full;
+        if ($period_key === 'daily') {
+            $bucket_end = $bucket_key;
+        } elseif ($period_key === 'weekly') {
+            $bucket_end = $bucket->modify('+6 days')->format('Y-m-d');
+        } else {
+            $bucket_end = $bucket->modify('last day of this month')->format('Y-m-d');
+        }
+        $rows_out[] = [
+            'date' => $period_key === 'monthly' ? $bucket->format('Y-m-01') : $bucket_key,
+            'date_end' => $bucket_end,
+            'label' => $row_label,
+            'tx' => $tx,
+            'total' => $total,
+        ];
+    }
+
+    if ($period_key === 'daily') {
+        $current_key = $today->format('Y-m-d');
+        $previous_key = $yesterday->format('Y-m-d');
+    } elseif ($period_key === 'weekly') {
+        $current_key = $week_start->format('Y-m-d');
+        $previous_key = $week_start->modify('-7 days')->format('Y-m-d');
+    } else {
+        $current_key = $month_start->format('Y-m');
+        $previous_key = $month_start->modify('-1 month')->format('Y-m');
+    }
+    $current = isset($bucket_map[$current_key]) ? (float)$bucket_map[$current_key]['total'] : 0.0;
+    $previous = isset($bucket_map[$previous_key]) ? (float)$bucket_map[$previous_key]['total'] : 0.0;
+    $current_tx = isset($bucket_map[$current_key]) ? (int)$bucket_map[$current_key]['tx'] : 0;
+    $diff_pct = $previous > 0 ? (int)round((($current - $previous) / $previous) * 100) : 0;
+
+    $rev_series[$period_key] = [
+        'labels' => $labels,
+        'values' => $values,
+        'full_labels' => $full_labels,
+        'meta' => $period['series_label'],
+        'range' => $period['range_label'],
+        'period_label' => $period['period_label'],
+        'card_label' => $period['card_label'],
+        'prev_label' => $period['prev_label'],
+        'total_label' => $period['total_label'],
+        'unit' => $period['unit'],
+        'unit_plural' => $period['unit_plural'],
+        'current' => $current,
+        'previous' => $previous,
+        'current_tx' => $current_tx,
+        'diff_pct' => $diff_pct,
+    ];
+    $rev_breakdown[$period_key] = $rows_out;
+}
+
+$rev_series_json = json_encode($rev_series, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+$rev_monthly = $rev_series['monthly'];
 ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
@@ -410,18 +605,28 @@ $conn->close();
     <div class="side-group-label">Main</div>
     <a href="admin.php" class="side-link"><span class="side-ico" aria-hidden="true">⊞</span> Dashboard</a>
 
+    <?php if ($can_members || $can_payments): ?>
     <div class="side-group-label">Membership &amp; Sales</div>
+    <?php if ($can_members): ?>
     <a href="all_members.php" class="side-link"><span class="side-ico" aria-hidden="true">👥</span> Members</a>
+    <?php endif; ?>
+    <?php if ($can_payments): ?>
     <a href="payments.php" class="side-link"><span class="side-ico" aria-hidden="true">💳</span> Payments</a>
+    <?php endif; ?>
+    <?php endif; ?>
 
+    <?php if ($can_checkins): ?>
     <div class="side-group-label">Access &amp; Hardware</div>
     <a href="admin_access_codes.php" class="side-link"><span class="side-ico" aria-hidden="true">🔑</span> Access Codes</a>
     <a href="admin_enroll_rfid.php" class="side-link"><span class="side-ico" aria-hidden="true">🏷️</span> Enroll RFID</a>
     <a href="admin_checkin.php" class="side-link"><span class="side-ico" aria-hidden="true">🚪</span> Check-In Kiosk</a>
+    <?php endif; ?>
 
     <div class="side-group-label">System</div>
     <a href="analytics.php" class="side-link active" aria-current="page"><span class="side-ico" aria-hidden="true">📊</span> Analytics</a>
+    <?php if ($can_settings): ?>
     <a href="settings.php" class="side-link"><span class="side-ico" aria-hidden="true">⚙️</span> Settings</a>
+    <?php endif; ?>
   </nav>
   <div class="side-bottom">
     <div class="side-chip">
@@ -463,8 +668,8 @@ $conn->close();
     </div>
     <div class="banner-right">
       <div class="header-chip">
-        <div class="banner-rev-val">₱<?= number_format($revenue_total, 0) ?></div>
-        <div class="banner-rev-lbl">Total verified revenue</div>
+        <div class="banner-rev-val" id="periodRevenueVal">₱<?= number_format($rev_monthly['current'], 0) ?></div>
+        <div class="banner-rev-lbl" id="periodRevenueLbl"><?= htmlspecialchars($rev_monthly['card_label'], ENT_QUOTES, 'UTF-8') ?></div>
       </div>
     </div>
   </div>
@@ -475,8 +680,16 @@ $conn->close();
   <!-- CONTROLS -->
   <div class="controls" aria-label="Analytics controls">
     <div class="control-group">
+      <span class="control-label">Revenue period</span>
+      <div class="seg" role="group" aria-label="Revenue period">
+        <button type="button" class="seg-btn" data-revenue-period="daily" aria-pressed="false">Daily</button>
+        <button type="button" class="seg-btn" data-revenue-period="weekly" aria-pressed="false">Weekly</button>
+        <button type="button" class="seg-btn on" data-revenue-period="monthly" aria-pressed="true">Monthly</button>
+      </div>
+    </div>
+    <div class="control-group">
       <span class="control-label">Chart range</span>
-      <div class="seg" role="group" aria-label="Chart range">
+      <div class="seg" role="group" aria-label="Chart range for New Members and Workouts Logged" title="Applies to New Members and Workouts Logged charts">
         <button type="button" class="seg-btn on" data-range="6" aria-pressed="true">6 Months</button>
         <button type="button" class="seg-btn" data-range="3" aria-pressed="false">3 Months</button>
         <button type="button" class="seg-btn" data-range="1" aria-pressed="false">This Month</button>
@@ -504,9 +717,9 @@ $conn->close();
     <div class="scard">
       <div class="scard-icon ic-green">💰</div>
       <div class="scard-copy">
-        <div class="scard-val money">₱<?= number_format($revenue_month,0) ?></div>
-        <div class="scard-lbl">Revenue This Month</div>
-        <div class="scard-note <?= $rev_diff>=0?'up':'dn' ?>"><?= $rev_diff>=0?'↑':'↓' ?> <?= abs($rev_diff_pct) ?>% vs last month</div>
+        <div class="scard-val money" id="revenueCardVal">₱<?= number_format($rev_monthly['current'], 0) ?></div>
+        <div class="scard-lbl" id="revenueCardLbl"><?= htmlspecialchars($rev_monthly['card_label'], ENT_QUOTES, 'UTF-8') ?></div>
+        <div class="scard-note <?= $rev_monthly['diff_pct']>=0?'up':'dn' ?>" id="revenueCardNote"><?= $rev_monthly['diff_pct']>=0?'↑':'↓' ?> <?= abs($rev_monthly['diff_pct']) ?>% <?= htmlspecialchars($rev_monthly['prev_label'], ENT_QUOTES, 'UTF-8') ?> · <?= htmlspecialchars($rev_monthly['range'], ENT_QUOTES, 'UTF-8') ?></div>
       </div>
     </div>
     <div class="scard">
@@ -546,20 +759,20 @@ $conn->close();
       </div>
     </div>
 
-    <div class="section chart-card">
+    <div class="section chart-card" data-series="<?= htmlspecialchars($rev_series_json, ENT_QUOTES, 'UTF-8') ?>">
       <div class="section-head">
         <div class="head-left">
           <span class="section-title">Revenue</span>
-          <span class="section-meta chart-range-label">Last 6 months</span>
+          <span class="section-meta" id="revChartMeta"><?= htmlspecialchars($rev_monthly['meta'], ENT_QUOTES, 'UTF-8') ?></span>
         </div>
       </div>
       <div class="section-body">
         <div class="chart-wrap">
-          <canvas id="chartRev" class="chart-canvas" role="img" aria-label="Line chart of verified revenue over the selected months"
-            data-labels="<?= htmlspecialchars(json_encode(array_column($rev_data, 'n')), ENT_QUOTES) ?>"
-            data-values="<?= htmlspecialchars(json_encode(array_column($rev_data, 't')), ENT_QUOTES) ?>">Verified revenue line chart.</canvas>
+          <canvas id="chartRev" class="chart-canvas" role="img" aria-label="Line chart of verified revenue for the selected period"
+            data-labels="<?= htmlspecialchars(json_encode($rev_monthly['labels']), ENT_QUOTES, 'UTF-8') ?>"
+            data-values="<?= htmlspecialchars(json_encode($rev_monthly['values']), ENT_QUOTES, 'UTF-8') ?>">Verified revenue line chart.</canvas>
         </div>
-        <div class="chart-legend"><span class="legend-dot"></span> Verified revenue <span class="legend-hint">Hover or tap for details</span></div>
+        <div class="chart-legend"><span class="legend-dot"></span> Verified revenue <span class="legend-hint">Daily, weekly or monthly</span></div>
       </div>
     </div>
 
@@ -701,40 +914,40 @@ $conn->close();
       <div class="section-head">
         <div class="head-left">
           <span class="section-title">Revenue Summary</span>
-          <span class="section-meta" id="revCount"><?= count($rev_summary) ?> months</span>
+          <span class="section-meta" id="revPeriodMeta"><?= htmlspecialchars($rev_monthly['meta'], ENT_QUOTES, 'UTF-8') ?></span>
         </div>
       </div>
-      <?php if(empty($rev_summary)): ?><div class="section-empty">No verified payments yet.</div>
-      <?php else: ?>
       <div class="filter-bar">
         <span class="filter-label">Custom range</span>
-        <label class="date-field"><span>From</span><input type="date" id="revFrom" aria-label="Revenue summary from month"/></label>
-        <label class="date-field"><span>To</span><input type="date" id="revTo" aria-label="Revenue summary to month"/></label>
+        <label class="date-field"><span>From</span><input type="date" id="revFrom" aria-label="Revenue summary from date"/></label>
+        <label class="date-field"><span>To</span><input type="date" id="revTo" aria-label="Revenue summary to date"/></label>
         <button type="button" class="btn-reset btn-reset-sm" id="revReset">Reset</button>
+        <span class="filter-count" id="revVisibleCount"><?= count($rev_breakdown['monthly']) ?> months</span>
       </div>
       <div class="section-body table-body">
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th>Month</th><th class="num">Transactions</th><th class="num">Revenue</th></tr></thead>
+            <thead><tr><th>Period</th><th class="num">Transactions</th><th class="num">Revenue</th></tr></thead>
             <tbody>
-              <?php foreach($rev_summary as $rs): ?>
-              <tr class="rev-row" data-month="<?= date('Y-m', strtotime($rs['ml'])) ?>">
-                <td class="td-month"><?= $rs['ml'] ?></td>
-                <td class="num"><?= $rs['tx'] ?></td>
-                <td class="num amount">₱<?= number_format($rs['t'],0) ?></td>
-              </tr>
+              <?php foreach ($rev_breakdown as $period_key => $period_rows): ?>
+                <?php foreach ($period_rows as $rs): ?>
+                <tr class="rev-row" data-period="<?= htmlspecialchars($period_key, ENT_QUOTES) ?>" data-date="<?= htmlspecialchars($rs['date'], ENT_QUOTES) ?>" data-date-end="<?= htmlspecialchars($rs['date_end'], ENT_QUOTES) ?>"<?= $period_key === 'monthly' ? '' : ' hidden' ?>>
+                  <td class="td-month"><?= htmlspecialchars($rs['label']) ?></td>
+                  <td class="num"><?= (int)$rs['tx'] ?></td>
+                  <td class="num amount">₱<?= number_format($rs['total'], 0) ?></td>
+                </tr>
+                <?php endforeach; ?>
               <?php endforeach; ?>
               <tr class="total-row" data-total="1">
-                <td>All Time Total</td>
+                <td id="revTotalLabel"><?= htmlspecialchars($rev_monthly['total_label'], ENT_QUOTES, 'UTF-8') ?></td>
                 <td></td>
-                <td class="num amount">₱<?= number_format($revenue_total,0) ?></td>
+                <td class="num amount" id="revTotalVal">₱<?= number_format($rev_monthly['current'], 0) ?></td>
               </tr>
-              <tr class="range-empty" hidden><td colspan="3">No months match the selected range.</td></tr>
+              <tr class="range-empty" hidden><td colspan="3">No periods match the selected range.</td></tr>
             </tbody>
           </table>
         </div>
       </div>
-      <?php endif; ?>
     </div>
   </div>
 
@@ -815,7 +1028,7 @@ $conn->close();
 })();
 
 (function () {
-  var segments = Array.prototype.slice.call(document.querySelectorAll('.seg-btn'));
+  var segments = Array.prototype.slice.call(document.querySelectorAll('[data-range]'));
   var rangeLabels = Array.prototype.slice.call(document.querySelectorAll('.chart-range-label'));
   var wraps = Array.prototype.slice.call(document.querySelectorAll('.chart-wrap'));
   var specs = [
@@ -825,6 +1038,14 @@ $conn->close();
   ];
   var charts = {};
   var source = {};
+  var revenueSeries = {};
+  var activeRange = 6;
+  var activePeriod = 'monthly';
+  var revStart = 0;
+  var revDataEl = document.querySelector('[data-series]');
+  if (revDataEl) {
+    try { revenueSeries = JSON.parse(revDataEl.getAttribute('data-series') || '{}'); } catch (e) { revenueSeries = {}; }
+  }
 
   if (!window.Chart) {
     wraps.forEach(function (wrap) {
@@ -934,7 +1155,15 @@ $conn->close();
             bodyFont: { size: 11.5, weight: 600 },
             titleMarginBottom: 5,
             callbacks: {
-              title: function (items) { return items.length ? items[0].label : ''; },
+              title: function (items) {
+                if (!items.length) return '';
+                var series = revenueSeries[activePeriod];
+                if (spec.key === 'rev' && series && series.full_labels) {
+                  var idx = revStart + items[0].dataIndex;
+                  if (series.full_labels[idx]) return series.full_labels[idx];
+                }
+                return items[0].label;
+              },
               label: function (context) {
                 var value = Number(context.parsed.y);
                 if (spec.money) return '₱' + value.toLocaleString('en-PH');
@@ -947,7 +1176,7 @@ $conn->close();
           x: {
             grid: { display: true, color: tc.grid, drawTicks: false },
             border: { display: true, color: tc.axis },
-            ticks: { display: true, color: tc.tick, font: { size: 10, weight: 600 }, maxRotation: 0, autoSkip: false, padding: 6 }
+            ticks: { display: true, color: tc.tick, font: { size: 10, weight: 600 }, maxRotation: 0, autoSkip: true, padding: 6 }
           },
           y: {
             beginAtZero: true,
@@ -970,11 +1199,28 @@ $conn->close();
     });
   });
 
+  function updateRevenueChartMeta() {
+    var metaEl = document.getElementById('revChartMeta');
+    if (!metaEl) return;
+    if (activePeriod === 'monthly' && revenueSeries.monthly) {
+      var s = revenueSeries.monthly;
+      var start = Math.max(0, s.full_labels.length - activeRange);
+      var first = s.full_labels[start] || '';
+      var last = s.full_labels[s.full_labels.length - 1] || '';
+      metaEl.textContent = activeRange === 1 ? 'This month · ' + last : 'Last ' + activeRange + ' months · ' + first + ' – ' + last;
+    } else if (revenueSeries[activePeriod]) {
+      metaEl.textContent = revenueSeries[activePeriod].meta;
+    }
+  }
+
   function applyRange(n) {
+    activeRange = n;
     Object.keys(charts).forEach(function (key) {
+      if (key === 'rev' && activePeriod !== 'monthly') return;
       var chart = charts[key];
       var data = source[key];
       var start = Math.max(0, data.labels.length - n);
+      if (key === 'rev') revStart = start;
       chart.data.labels = data.labels.slice(start);
       chart.data.datasets[0].data = data.values.slice(start);
       chart.update();
@@ -982,7 +1228,22 @@ $conn->close();
     rangeLabels.forEach(function (el) {
       el.textContent = n === 1 ? 'This month' : 'Last ' + n + ' months';
     });
+    updateRevenueChartMeta();
   }
+
+  function setRevenuePeriod(period) {
+    if (!charts.rev || !revenueSeries[period]) return;
+    activePeriod = period;
+    var series = revenueSeries[period];
+    var start = period === 'monthly' ? Math.max(0, series.labels.length - activeRange) : 0;
+    revStart = start;
+    charts.rev.data.labels = series.labels.slice(start);
+    charts.rev.data.datasets[0].data = series.values.slice(start);
+    charts.rev.update();
+    updateRevenueChartMeta();
+  }
+
+  window.fitxSetRevenuePeriod = setRevenuePeriod;
 
   segments.forEach(function (btn) {
     btn.addEventListener('click', function () {
@@ -994,7 +1255,9 @@ $conn->close();
       applyRange(isNaN(n) ? 6 : n);
     });
   });
+
   applyRange(6);
+  setRevenuePeriod('monthly');
 
   // Re-theme every chart whenever the document's data-theme attribute changes.
   var themeObserver = new MutationObserver(function () {
@@ -1026,35 +1289,102 @@ $conn->close();
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 })();
 
-// Custom date range for the Revenue Summary table (client-side only).
+// Revenue period switching: card metric, header chip, chart context and summary table.
 (function () {
+  var dataEl = document.querySelector('[data-series]');
+  var series = {};
+  if (dataEl) {
+    try { series = JSON.parse(dataEl.getAttribute('data-series') || '{}'); } catch (e) { series = {}; }
+  }
+  var periodButtons = Array.prototype.slice.call(document.querySelectorAll('[data-revenue-period]'));
+  var cardVal = document.getElementById('revenueCardVal');
+  var cardLbl = document.getElementById('revenueCardLbl');
+  var cardNote = document.getElementById('revenueCardNote');
+  var headerVal = document.getElementById('periodRevenueVal');
+  var headerLbl = document.getElementById('periodRevenueLbl');
+  var periodMeta = document.getElementById('revPeriodMeta');
+  var chartMeta = document.getElementById('revChartMeta');
+  var visibleCount = document.getElementById('revVisibleCount');
+  var totalLabel = document.getElementById('revTotalLabel');
+  var totalVal = document.getElementById('revTotalVal');
   var from = document.getElementById('revFrom');
   var to = document.getElementById('revTo');
   var reset = document.getElementById('revReset');
   var rows = Array.prototype.slice.call(document.querySelectorAll('.rev-row'));
   var empty = document.querySelector('.range-empty');
-  var count = document.getElementById('revCount');
-  if (!rows.length) return;
-  function filter() {
-    var f = from && from.value ? from.value.slice(0, 7) : '';
-    var t = to && to.value ? to.value.slice(0, 7) : '';
-    var visible = 0;
-    rows.forEach(function (row) {
-      var month = row.getAttribute('data-month') || '';
-      var show = (!f || month >= f) && (!t || month <= t);
-      row.hidden = !show;
-      if (show) visible++;
-    });
-    if (empty) empty.hidden = visible !== 0;
-    if (count) count.textContent = visible + ' month' + (visible === 1 ? '' : 's');
+  var currentPeriod = 'monthly';
+
+  function money(value) {
+    return '₱' + Number(value || 0).toLocaleString('en-PH', { maximumFractionDigits: 0 });
   }
-  if (from) from.addEventListener('change', filter);
-  if (to) to.addEventListener('change', filter);
+
+  function plural(count, unit, units) {
+    return count + ' ' + (count === 1 ? unit : units);
+  }
+
+  function applyTable() {
+    if (!series[currentPeriod]) return;
+    var f = from && from.value ? from.value : '';
+    var t = to && to.value ? to.value : '';
+    var shown = 0;
+    rows.forEach(function (row) {
+      var matchesPeriod = row.getAttribute('data-period') === currentPeriod;
+      var dateStart = row.getAttribute('data-date') || '';
+      var dateEnd = row.getAttribute('data-date-end') || dateStart;
+      var inRange = (!f || dateEnd >= f) && (!t || dateStart <= t);
+      var show = matchesPeriod && inRange;
+      row.hidden = !show;
+      if (show) shown++;
+    });
+    if (empty) empty.hidden = shown !== 0;
+    if (visibleCount) {
+      var s = series[currentPeriod];
+      visibleCount.textContent = plural(shown, s.unit, s.unit_plural);
+    }
+  }
+
+  function applyPeriod(period) {
+    if (!series[period]) return;
+    currentPeriod = period;
+    var s = series[period];
+    periodButtons.forEach(function (btn) {
+      var on = btn.getAttribute('data-revenue-period') === period;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    if (cardVal) cardVal.textContent = money(s.current);
+    if (cardLbl) cardLbl.textContent = s.card_label;
+    if (cardNote) {
+      var noteText = (s.diff_pct >= 0 ? '↑ ' : '↓ ') + Math.abs(s.diff_pct) + '% ' + s.prev_label + ' · ' + s.range;
+      cardNote.classList.toggle('up', s.diff_pct >= 0);
+      cardNote.classList.toggle('dn', s.diff_pct < 0);
+      cardNote.textContent = noteText;
+      cardNote.title = noteText;
+    }
+    if (headerVal) headerVal.textContent = money(s.current);
+    if (headerLbl) headerLbl.textContent = s.card_label;
+    if (periodMeta) periodMeta.textContent = s.meta;
+    if (chartMeta) chartMeta.textContent = s.meta;
+    if (totalLabel) totalLabel.textContent = s.total_label;
+    if (totalVal) totalVal.textContent = money(s.current);
+    applyTable();
+    if (window.fitxSetRevenuePeriod) window.fitxSetRevenuePeriod(period);
+  }
+
+  periodButtons.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      applyPeriod(btn.getAttribute('data-revenue-period') || 'monthly');
+    });
+  });
+  if (from) from.addEventListener('change', applyTable);
+  if (to) to.addEventListener('change', applyTable);
   if (reset) reset.addEventListener('click', function () {
     if (from) from.value = '';
     if (to) to.value = '';
-    filter();
+    applyTable();
   });
+
+  applyPeriod('monthly');
 })();
 
 // Export the visible analytics summary to CSV.
@@ -1068,6 +1398,10 @@ $conn->close();
     var date = new Date().toISOString().slice(0, 10);
     var lines = [];
     lines.push(['FitX Analytics Export', date].map(cell).join(','));
+    var periodMeta = document.getElementById('revPeriodMeta');
+    if (periodMeta) {
+      lines.push(['Revenue Period', periodMeta.textContent.trim()].map(cell).join(','));
+    }
     lines.push('');
     lines.push(['Metric', 'Value'].map(cell).join(','));
     Array.prototype.forEach.call(document.querySelectorAll('.scard'), function (card) {

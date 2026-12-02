@@ -9,6 +9,7 @@ auto_close_stale_visits($conn);
 
 require_once __DIR__ . '/../membership_helpers.php';
 membership_ensure_column($conn, 'users', 'rfid_card_id', 'VARCHAR(50) NULL DEFAULT NULL');
+require_once __DIR__ . '/../upload_helpers.php';
 
 $admin_name = $_SESSION['full_name'];
 
@@ -39,6 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['create_member'])) {
     $email = trim((string)($_POST['email'] ?? ''));
     $password = (string)($_POST['password'] ?? '');
     $rfid = trim((string)($_POST['rfid_card_id'] ?? ''));
+    $photoPath = null;
     $error = '';
 
     if ($full_name === '' || $email === '' || $password === '') {
@@ -75,13 +77,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['create_member'])) {
                 }
             }
 
+            // Optional profile photo. upload_store_image() validates the real
+            // MIME type and image header, enforces the size cap, and stores a
+            // randomly generated filename under uploads/profile_photos/.
             if ($error === '') {
+                $photoFile = $_FILES['profile_photo'] ?? null;
+                if (is_array($photoFile) && (int)($photoFile['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                    $photoExt = strtolower((string)pathinfo((string)($photoFile['name'] ?? ''), PATHINFO_EXTENSION));
+                    if (!in_array($photoExt, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                        $error = 'Profile photo must be a JPG, PNG, or WebP image.';
+                    } elseif ((int)$photoFile['error'] !== UPLOAD_ERR_OK) {
+                        $error = 'The profile photo could not be uploaded. Please try again.';
+                    } else {
+                        $storedPhoto = upload_store_image($photoFile, 'profile_photos', 'walkin');
+                        if ($storedPhoto === null) {
+                            $error = 'Invalid profile photo. Use a JPG, PNG, or WebP image up to 5 MB.';
+                        } else {
+                            $photoPath = $storedPhoto;
+                        }
+                    }
+                }
+            }
+
+            if ($error === '') {
+                $rfidUid = $rfid !== '' ? $rfid : null;
                 $hash = password_hash($password, PASSWORD_BCRYPT);
-                $s = $conn->prepare("INSERT INTO users (full_name, email, password, role, tier, rfid_card_id) VALUES (?, ?, ?, 'member', 'basic', NULLIF(?, ''))");
+                $s = $conn->prepare("INSERT INTO users (full_name, email, password, role, tier, rfid_card_id, photo_url) VALUES (?, ?, ?, 'member', 'basic', ?, ?)");
                 if (!$s) {
                     throw new RuntimeException($conn->error);
                 }
-                $s->bind_param('ssss', $full_name, $email, $hash, $rfid);
+                $s->bind_param('sssss', $full_name, $email, $hash, $rfidUid, $photoPath);
                 if (!$s->execute()) {
                     throw new RuntimeException($conn->error);
                 }
@@ -98,6 +123,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['create_member'])) {
             if (isset($s) && $s instanceof mysqli_stmt) {
                 try { $s->close(); } catch (Throwable $ignored) {}
             }
+            if ($photoPath !== null) {
+                upload_delete_stored_file($photoPath);
+            }
             error_log('Walk-in member creation failed: ' . $e->getMessage());
             $error = 'Unable to create the member: ' . $e->getMessage() . ' Please try again.';
         }
@@ -106,6 +134,135 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['create_member'])) {
     $_SESSION['members_flash'] = ['type' => 'error', 'text' => $error, 'form' => 'create'];
     header('Location: all_members.php');
     exit;
+}
+
+// Update an existing member profile
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_member'])) {
+    if (!hash_equals($_SESSION['csrf'], (string)($_POST['csrf'] ?? ''))) {
+        http_response_code(403);
+        exit('Invalid request.');
+    }
+
+    $member_id = (int)($_POST['user_id'] ?? 0);
+    $full_name = trim((string)($_POST['full_name'] ?? ''));
+    $email = trim((string)($_POST['email'] ?? ''));
+    $newPhotoPath = null;
+    $error = '';
+
+    if ($member_id <= 0) {
+        $error = 'That member could not be found.';
+    } elseif ($full_name === '' || $email === '') {
+        $error = 'Please fill in the name and email.';
+    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $error = 'Please enter a valid email address.';
+    } elseif (strlen($email) > 150) {
+        $error = 'Email must be 150 characters or fewer.';
+    } elseif ((function_exists('mb_strlen') ? mb_strlen($full_name) : strlen($full_name)) > 100) {
+        $error = 'Full name must be 100 characters or fewer.';
+    }
+
+    if ($error === '') {
+        try {
+            $s = $conn->prepare("SELECT id, photo_url FROM users WHERE id = ? AND role = 'member' LIMIT 1");
+            $s->bind_param('i', $member_id);
+            $s->execute();
+            $member = $s->get_result()->fetch_assoc();
+            $s->close();
+            if (!$member) {
+                $error = 'That member could not be found.';
+            }
+        } catch (Throwable $e) {
+            error_log('Member lookup failed: ' . $e->getMessage());
+            $error = 'Unable to update the member right now. Please try again.';
+        }
+    }
+
+    if ($error === '') {
+        try {
+            $s = $conn->prepare("SELECT id FROM users WHERE email = ? AND id <> ? LIMIT 1");
+            $s->bind_param('si', $email, $member_id);
+            $s->execute();
+            $email_taken = $s->get_result()->fetch_assoc();
+            $s->close();
+            if ($email_taken) {
+                $error = 'That email is already registered to another account.';
+            }
+        } catch (Throwable $e) {
+            error_log('Member email check failed: ' . $e->getMessage());
+            $error = 'Unable to update the member right now. Please try again.';
+        }
+    }
+
+    // Optional replacement photo. Leave blank to keep the current one.
+    if ($error === '') {
+        $photoFile = $_FILES['profile_photo'] ?? null;
+        if (is_array($photoFile) && (int)($photoFile['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $photoExt = strtolower((string)pathinfo((string)($photoFile['name'] ?? ''), PATHINFO_EXTENSION));
+            if (!in_array($photoExt, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                $error = 'Profile photo must be a JPG, PNG, or WebP image.';
+            } elseif ((int)$photoFile['error'] !== UPLOAD_ERR_OK) {
+                $error = 'The profile photo could not be uploaded. Please try again.';
+            } else {
+                $storedPhoto = upload_store_image($photoFile, 'profile_photos', 'member');
+                if ($storedPhoto === null) {
+                    $error = 'Invalid profile photo. Use a JPG, PNG, or WebP image up to 5 MB.';
+                } else {
+                    $newPhotoPath = $storedPhoto;
+                }
+            }
+        }
+    }
+
+    if ($error === '') {
+        $oldPhotoPath = (string)($member['photo_url'] ?? '');
+        $finalPhoto = $newPhotoPath !== null ? $newPhotoPath : $oldPhotoPath;
+        if ($finalPhoto === '') {
+            $finalPhoto = null;
+        }
+        try {
+            $s = $conn->prepare("UPDATE users SET full_name = ?, email = ?, photo_url = ? WHERE id = ? AND role = 'member'");
+            if (!$s) {
+                throw new RuntimeException($conn->error);
+            }
+            $s->bind_param('sssi', $full_name, $email, $finalPhoto, $member_id);
+            if (!$s->execute()) {
+                throw new RuntimeException($conn->error);
+            }
+            $s->close();
+
+            // Only delete the previous file when it was replaced and it lives
+            // inside the uploads/ tree; external photo URLs are left alone.
+            if ($newPhotoPath !== null && $oldPhotoPath !== '' && $oldPhotoPath !== $newPhotoPath) {
+                upload_delete_stored_file($oldPhotoPath);
+            }
+
+            $_SESSION['members_flash'] = [
+                'type' => 'success',
+                'text' => 'Profile updated for "' . $full_name . '".',
+            ];
+            header('Location: all_members.php');
+            exit;
+        } catch (Throwable $e) {
+            if (isset($s) && $s instanceof mysqli_stmt) {
+                try { $s->close(); } catch (Throwable $ignored) {}
+            }
+            if ($newPhotoPath !== null) {
+                upload_delete_stored_file($newPhotoPath);
+                $newPhotoPath = null;
+            }
+            error_log('Member profile update failed: ' . $e->getMessage());
+            $error = 'Unable to update the member right now. Please try again.';
+        }
+    }
+
+    if ($error !== '') {
+        if ($newPhotoPath !== null) {
+            upload_delete_stored_file($newPhotoPath);
+        }
+        $_SESSION['members_flash'] = ['type' => 'error', 'text' => $error];
+        header('Location: all_members.php');
+        exit;
+    }
 }
 
 // ---- Filters ---------------------------------------------------------------
@@ -132,7 +289,7 @@ if ($search !== '') {
 
 $sql = "
     SELECT * FROM (
-        SELECT u.id, u.full_name, u.email, u.created_at,
+        SELECT u.id, u.full_name, u.email, u.created_at, u.photo_url, u.rfid_card_id,
                (SELECT MAX(p.expires_at) FROM payments p
                  WHERE p.user_id = u.id AND p.status = 'paid') AS expires_at,
                (SELECT MAX(al.checked_in_at) FROM access_logs al
@@ -152,14 +309,16 @@ $sql = "
              (IFNULL(expires_at, '1970-01-01') >= NOW()) DESC,
              full_name ASC
 ";
-if ($params) {
-    $st = $conn->prepare($sql);
-    $st->bind_param($types, ...$params);
+$st = $conn->prepare($sql);
+if (!$st) {
+    $members = [];
+} else {
+    if ($params) {
+        $st->bind_param($types, ...$params);
+    }
     $st->execute();
     $members = $st->get_result()->fetch_all(MYSQLI_ASSOC);
     $st->close();
-} else {
-    $members = $conn->query($sql)->fetch_all(MYSQLI_ASSOC);
 }
 
 // ---- Stats (always across all members) ------------------------------------
@@ -196,6 +355,27 @@ function time_ago($datetime) {
     if ($diff < 86400)  return floor($diff / 3600) . ' hr ago';
     if ($diff < 604800) return floor($diff / 86400) . ' day' . (floor($diff / 86400) > 1 ? 's' : '') . ' ago';
     return date('M j', strtotime($datetime));
+}
+
+function member_initials($name) {
+    $name = trim((string)$name);
+    if ($name === '') return '?';
+    $parts = preg_split('/\s+/', $name) ?: [];
+    $first = $parts[0] ?? '';
+    $last = count($parts) > 1 ? $parts[count($parts) - 1] : '';
+    $firstChar = function_exists('mb_substr') ? mb_substr($first, 0, 1) : substr($first, 0, 1);
+    $lastChar = function_exists('mb_substr') ? mb_substr($last, 0, 1) : substr($last, 0, 1);
+    $initials = $firstChar . $lastChar;
+    return function_exists('mb_strtoupper') ? mb_strtoupper($initials) : strtoupper($initials);
+}
+
+function member_photo_url($photo) {
+    $photo = trim((string)$photo);
+    if ($photo === '') return '';
+    if (preg_match('#^(?:https?:)?//#i', $photo)) return $photo;
+    if (str_starts_with($photo, '/')) return $photo;
+    if (!preg_match('#^[a-z0-9_\-./]+$#i', $photo) || strpos($photo, '..') !== false) return '';
+    return '../' . ltrim($photo, './');
 }
 
 function tab_link($key, $label, $count, $current, $search) {
@@ -429,8 +609,14 @@ function tab_link($key, $label, $count, $current, $search) {
     .member-row.is-inside td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
     .member-cell { display: flex; align-items: center; gap: 9px; min-width: 0; }
     .member-copy { min-width: 0; overflow: hidden; }
-    .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; flex-shrink: 0; }
+    .member-row { cursor: pointer; }
+    .member-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .member-row td.col-actions { cursor: default; }
+    .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; flex-shrink: 0; overflow: hidden; }
     .avatar.in { box-shadow: 0 0 0 2px var(--accent-border); }
+    .avatar-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .avatar-initials { line-height: 1; }
+    .avatar-img[hidden], .avatar-initials[hidden] { display: none; }
     .td-name { font-weight: 600; font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .td-email { font-size: 10.5px; color: var(--sub); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .td-main { font-size: 11.5px; color: var(--text); font-weight: 600; white-space: nowrap; }
@@ -480,6 +666,44 @@ function tab_link($key, $label, $count, $current, $search) {
     .btn-cancel:hover { color: var(--text); background: var(--panel); }
     @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
     @keyframes modalIn { from { opacity: 0; transform: translateY(6px) scale(0.99); } to { opacity: 1; transform: none; } }
+
+    /* Member profile modal */
+    .profile-modal { width: 460px; padding: 0; overflow: hidden; }
+    .profile-head { display: flex; align-items: center; gap: 14px; padding: 20px 20px 16px; border-bottom: 1px solid var(--border); background: var(--panel); }
+    .profile-avatar { position: relative; width: 84px; height: 84px; border-radius: 50%; overflow: hidden; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: var(--accent-soft); color: var(--accent); border: 2px solid var(--accent-border); font-size: 26px; font-weight: 800; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.10); }
+    .profile-avatar .avatar-img { width: 100%; height: 100%; object-fit: cover; }
+    .profile-head-copy { min-width: 0; padding-right: 24px; }
+    .profile-name { font-size: 17px; font-weight: 800; letter-spacing: -0.2px; color: var(--text); overflow-wrap: anywhere; }
+    .profile-email { font-size: 11.5px; color: var(--sub); margin-top: 2px; overflow-wrap: anywhere; }
+    .profile-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .profile-body { padding: 16px 20px 20px; }
+    .profile-actions { display: flex; gap: 8px; margin-top: 16px; }
+    .profile-actions .btn-primary { flex: 1; }
+    .profile-edit .modal-tag { color: var(--accent); }
+    .profile-edit .modal-btns .btn-primary { flex: 1; }
+    .profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+    .profile-item { min-width: 0; }
+    .profile-label { font-size: 8.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--sub); margin-bottom: 3px; }
+    .profile-value { font-size: 12px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+    .profile-value.muted { color: var(--sub); font-weight: 500; }
+    .profile-sub { font-size: 10px; color: var(--sub); margin-top: 2px; overflow-wrap: anywhere; }
+    .profile-value.mono { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; font-size: 11px; letter-spacing: 0.02em; }
+    .profile-value.mono.is-linked { color: var(--accent); }
+    @media (max-width: 420px) { .profile-grid { grid-template-columns: 1fr; } }
+
+    /* Walk-in photo picker */
+    .photo-field .optional { font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--sub); }
+    .photo-picker { display: flex; align-items: center; gap: 12px; }
+    .photo-preview { position: relative; width: 64px; height: 64px; border-radius: 50%; border: 1px dashed var(--border2); background: var(--panel); display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; color: var(--sub); transition: border-color 0.15s, background 0.15s; }
+    .photo-preview:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .photo-preview svg { width: 22px; height: 22px; }
+    .photo-preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+    .photo-preview img[hidden] { display: none; }
+    .photo-input-wrap { min-width: 0; flex: 1; }
+    .photo-input { display: block; width: 100%; font-family: var(--font); font-size: 11px; color: var(--sub); }
+    .photo-input::file-selector-button { margin-right: 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--muted); font-family: var(--font); font-size: 11px; font-weight: 600; cursor: pointer; transition: color 0.15s, border-color 0.15s; }
+    .photo-input::file-selector-button:hover { color: var(--text); border-color: var(--border2); }
+    .photo-hint { font-size: 10px; color: var(--sub); margin-top: 4px; }
 
     /* ===== RESPONSIVE ===== */
     .td-name, .td-email { overflow-wrap: anywhere; }
@@ -650,7 +874,7 @@ function tab_link($key, $label, $count, $current, $search) {
   <?php if (isset($_GET['deleted'])): ?><div class="alert-red">✓ Member removed.</div><?php endif; ?>
   <?php if (isset($_SESSION['members_flash'])): ?>
     <?php $flash = $_SESSION['members_flash']; unset($_SESSION['members_flash']); ?>
-    <div class="alert-<?= htmlspecialchars($flash['type']) ?>"><?= htmlspecialchars($flash['text']) ?></div>
+    <div class="alert-<?= $flash['type'] === 'success' ? 'success' : 'red' ?>"><?= htmlspecialchars($flash['text']) ?></div>
   <?php endif; ?>
 
   <!-- Walk-in member creation -->
@@ -661,7 +885,7 @@ function tab_link($key, $label, $count, $current, $search) {
       </div>
     </div>
     <div class="section-body">
-      <form method="POST" action="all_members.php" class="create-form" aria-label="Create walk-in member">
+      <form method="POST" action="all_members.php" class="create-form" enctype="multipart/form-data" aria-label="Create walk-in member">
         <input type="hidden" name="create_member" value="1"/>
         <input type="hidden" name="csrf" value="<?= htmlspecialchars($_SESSION['csrf']) ?>"/>
         <div class="form-field">
@@ -679,6 +903,19 @@ function tab_link($key, $label, $count, $current, $search) {
         <div class="form-field">
           <label for="wm-rfid">RFID UID</label>
           <input class="form-input" id="wm-rfid" name="rfid_card_id" maxlength="50" autocomplete="off" placeholder="Scan or type card UID">
+        </div>
+        <div class="form-field photo-field">
+          <label for="wm-photo">Profile Photo <span class="optional">(optional)</span></label>
+          <div class="photo-picker">
+            <div class="photo-preview" id="wmPhotoPreview" aria-hidden="true">
+              <svg id="wmPhotoPlaceholder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+              <img id="wmPhotoImg" alt="" hidden>
+            </div>
+            <div class="photo-input-wrap">
+              <input class="photo-input" type="file" id="wm-photo" name="profile_photo" accept="image/jpeg,image/png,image/webp">
+              <div class="photo-hint">JPG, PNG or WebP · up to 5 MB</div>
+            </div>
+          </div>
         </div>
         <button type="submit" class="btn-primary">Create Member</button>
         <a href="all_members.php" class="btn-cancel">Cancel</a>
@@ -776,18 +1013,48 @@ function tab_link($key, $label, $count, $current, $search) {
                   $exp_sub  = $ago < 1 ? 'Expired today' : 'Expired ' . $ago . ' day' . ($ago === 1 ? '' : 's') . ' ago';
                   $exp_cls  = 'bad';
               }
+              $photoUrl   = member_photo_url($m['photo_url'] ?? '');
+              $initials   = member_initials($m['full_name']);
+              $rfidUid    = trim((string)($m['rfid_card_id'] ?? ''));
+              $lastVisit  = $m['last_visit'] ? date('M j, Y, g:i A', strtotime($m['last_visit'])) : 'No visits yet';
+              $joinedText = date('M j, Y', strtotime($m['created_at']));
             ?>
-            <tr class="member-row<?= $inside ? ' is-inside' : '' ?>">
+            <tr class="member-row<?= $inside ? ' is-inside' : '' ?>"
+                tabindex="0"
+                aria-label="Open profile for <?= htmlspecialchars($m['full_name'], ENT_QUOTES) ?>"
+                data-id="<?= (int)$m['id'] ?>"
+                data-name="<?= htmlspecialchars($m['full_name'], ENT_QUOTES) ?>"
+                data-email="<?= htmlspecialchars($m['email'], ENT_QUOTES) ?>"
+                data-photo="<?= htmlspecialchars($photoUrl, ENT_QUOTES) ?>"
+                data-initials="<?= htmlspecialchars($initials, ENT_QUOTES) ?>"
+                data-status="<?= htmlspecialchars($label, ENT_QUOTES) ?>"
+                data-state="<?= htmlspecialchars($state, ENT_QUOTES) ?>"
+                data-expires="<?= htmlspecialchars($exp_main, ENT_QUOTES) ?>"
+                data-expires-sub="<?= htmlspecialchars($exp_sub, ENT_QUOTES) ?>"
+                data-last-visit="<?= htmlspecialchars($inside ? 'Inside now' : $lastVisit, ENT_QUOTES) ?>"
+                data-visits="<?= (int)$m['visits_month'] ?>"
+                data-joined="<?= htmlspecialchars($joinedText, ENT_QUOTES) ?>"
+                data-rfid="<?= htmlspecialchars($rfidUid, ENT_QUOTES) ?>"
+                data-inside="<?= $inside ? '1' : '0' ?>">
               <td class="col-member">
                 <div class="member-cell">
-                  <div class="avatar<?= $inside ? ' in' : '' ?>"><?= strtoupper(substr($m['full_name'], 0, 1)) ?></div>
+                  <div class="avatar<?= $inside ? ' in' : '' ?>">
+                    <?php if ($photoUrl !== ''): ?>
+                      <img class="avatar-img" src="<?= htmlspecialchars($photoUrl) ?>" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.hidden=false;">
+                      <span class="avatar-initials" hidden><?= htmlspecialchars($initials) ?></span>
+                    <?php else: ?>
+                      <span class="avatar-initials"><?= htmlspecialchars($initials) ?></span>
+                    <?php endif; ?>
+                  </div>
                   <div class="member-copy">
                     <div class="td-name"><?= htmlspecialchars($m['full_name']) ?></div>
                     <div class="td-email"><?= htmlspecialchars($m['email']) ?></div>
                   </div>
                 </div>
               </td>
-              <td class="col-membership" data-label="Membership"><span class="pill <?= $state ?>"><?= $label ?></span></td>
+              <td class="col-membership" data-label="Membership">
+                <span class="pill <?= $state ?>"><?= $label ?></span>
+              </td>
               <td class="col-expires" data-label="Expires">
                 <div class="td-main"><?= $exp_main ?></div>
                 <?php if ($exp_sub): ?><div class="td-sub <?= $exp_cls ?>"><?= $exp_sub ?></div><?php endif; ?>
@@ -843,6 +1110,97 @@ function tab_link($key, $label, $count, $current, $search) {
       <div class="modal-btns">
         <button type="submit" class="btn-danger">Yes, Remove</button>
         <button type="button" class="btn-cancel" onclick="closeModals()">Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MEMBER PROFILE MODAL -->
+<div class="overlay" id="profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-name">
+  <div class="modal profile-modal">
+    <button type="button" class="modal-close" onclick="closeProfile()" aria-label="Close profile">&times;</button>
+    <div id="profile-view">
+      <div class="profile-head">
+        <div class="profile-avatar">
+          <img class="avatar-img" id="profile-photo" alt="" hidden>
+          <span class="avatar-initials" id="profile-initials">?</span>
+        </div>
+        <div class="profile-head-copy">
+          <div class="profile-name" id="profile-name">Member</div>
+          <div class="profile-email" id="profile-email"></div>
+          <div class="profile-badges">
+            <span class="pill" id="profile-status">—</span>
+            <span class="pill inside" id="profile-inside" hidden>Inside now</span>
+          </div>
+        </div>
+      </div>
+      <div class="profile-body">
+        <div class="profile-grid">
+          <div class="profile-item">
+            <div class="profile-label">Membership Expires</div>
+            <div class="profile-value" id="profile-expires">—</div>
+            <div class="profile-sub" id="profile-expires-sub"></div>
+          </div>
+          <div class="profile-item">
+            <div class="profile-label">Last Visit</div>
+            <div class="profile-value" id="profile-last-visit">—</div>
+          </div>
+          <div class="profile-item">
+            <div class="profile-label">Visits This Month</div>
+            <div class="profile-value" id="profile-visits">0</div>
+          </div>
+          <div class="profile-item">
+            <div class="profile-label">Joined</div>
+            <div class="profile-value" id="profile-joined">—</div>
+          </div>
+          <div class="profile-item">
+            <div class="profile-label">RFID Card</div>
+            <div class="profile-value mono" id="profile-rfid">Not linked</div>
+          </div>
+        </div>
+        <div class="profile-actions">
+          <button type="button" class="btn-primary" id="profile-edit-open" onclick="showProfileEdit()">Edit Profile</button>
+          <button type="button" class="btn-cancel" onclick="closeProfile()">Close</button>
+        </div>
+      </div>
+    </div>
+    <form class="profile-edit" id="profile-edit-form" method="POST" action="all_members.php" enctype="multipart/form-data" hidden>
+      <input type="hidden" name="update_member" value="1"/>
+      <input type="hidden" name="csrf" value="<?= htmlspecialchars($_SESSION['csrf']) ?>"/>
+      <input type="hidden" name="user_id" id="profile-edit-id"/>
+      <div class="profile-head">
+        <div class="profile-head-copy">
+          <div class="modal-tag">Edit Member</div>
+          <div class="profile-name">Edit Profile</div>
+          <div class="profile-email">Update the member's details or photo.</div>
+        </div>
+      </div>
+      <div class="profile-body">
+        <div class="form-field">
+          <label for="profile-edit-name">Full Name</label>
+          <input class="form-input" id="profile-edit-name" name="full_name" maxlength="100" required>
+        </div>
+        <div class="form-field">
+          <label for="profile-edit-email">Email</label>
+          <input class="form-input" id="profile-edit-email" name="email" type="email" maxlength="150" required>
+        </div>
+        <div class="form-field photo-field">
+          <label for="profile-edit-photo">Profile Photo <span class="optional">(leave blank to keep current)</span></label>
+          <div class="photo-picker">
+            <div class="photo-preview" id="pePhotoPreview" aria-hidden="true">
+              <svg id="pePhotoPlaceholder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+              <img id="pePhotoImg" alt="" hidden>
+            </div>
+            <div class="photo-input-wrap">
+              <input class="photo-input" type="file" id="profile-edit-photo" name="profile_photo" accept="image/jpeg,image/png,image/webp">
+              <div class="photo-hint">JPG, PNG or WebP · up to 5 MB</div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-btns">
+          <button type="submit" class="btn-primary">Save Changes</button>
+          <button type="button" class="btn-cancel" onclick="cancelProfileEdit(true)">Cancel</button>
+        </div>
       </div>
     </form>
   </div>
@@ -944,6 +1302,168 @@ if (deleteModal) {
 }
 document.addEventListener('keydown', function (e) {
   if (e.key === 'Escape' && deleteModal && deleteModal.classList.contains('open')) closeModals();
+});
+
+// Walk-in profile photo preview.
+(function () {
+  var input = document.getElementById('wm-photo');
+  var img = document.getElementById('wmPhotoImg');
+  var ph = document.getElementById('wmPhotoPlaceholder');
+  if (!input || !img || !ph) return;
+  var objectUrl = null;
+  function clear() {
+    if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
+    img.hidden = true;
+    img.removeAttribute('src');
+    ph.style.display = '';
+  }
+  input.addEventListener('change', function () {
+    var file = input.files && input.files[0];
+    if (!file || !/^image\/(jpeg|png|webp)$/i.test(file.type)) { clear(); return; }
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    objectUrl = URL.createObjectURL(file);
+    img.onload = function () { img.hidden = false; ph.style.display = 'none'; };
+    img.onerror = function () { clear(); };
+    img.src = objectUrl;
+    img.alt = 'Selected profile photo preview';
+  });
+})();
+
+// Member profile modal (row click / Enter / Space) with inline edit mode.
+var profileModal = document.getElementById('profile-modal');
+var profileTrigger = null;
+var profileEditCurrentPhoto = '';
+var peInput = document.getElementById('profile-edit-photo');
+var peImg = document.getElementById('pePhotoImg');
+var pePh = document.getElementById('pePhotoPlaceholder');
+var peObjectUrl = null;
+
+function clearEditObjectUrl() {
+  if (peObjectUrl) { URL.revokeObjectURL(peObjectUrl); peObjectUrl = null; }
+}
+function setEditPhoto(src) {
+  if (!peImg || !pePh) return;
+  if (src) {
+    peImg.onerror = function () { peImg.hidden = true; pePh.style.display = ''; };
+    peImg.onload = function () { peImg.hidden = false; pePh.style.display = 'none'; };
+    peImg.src = src;
+    peImg.hidden = false;
+    peImg.alt = 'Profile photo preview';
+  } else {
+    peImg.onload = null;
+    peImg.onerror = null;
+    peImg.hidden = true;
+    peImg.removeAttribute('src');
+    pePh.style.display = '';
+  }
+}
+function resetEditPhoto() {
+  clearEditObjectUrl();
+  if (peInput) peInput.value = '';
+  setEditPhoto(profileEditCurrentPhoto);
+}
+function showProfileEdit() {
+  var view = document.getElementById('profile-view');
+  var form = document.getElementById('profile-edit-form');
+  if (!view || !form) return;
+  view.hidden = true;
+  form.hidden = false;
+  var name = document.getElementById('profile-edit-name');
+  if (name) { name.focus(); name.select(); }
+}
+function cancelProfileEdit(focusButton) {
+  var view = document.getElementById('profile-view');
+  var form = document.getElementById('profile-edit-form');
+  if (form) form.hidden = true;
+  if (view) view.hidden = false;
+  resetEditPhoto();
+  if (focusButton) {
+    var openBtn = document.getElementById('profile-edit-open');
+    if (openBtn) openBtn.focus();
+  }
+}
+if (peInput) {
+  peInput.addEventListener('change', function () {
+    var file = peInput.files && peInput.files[0];
+    if (!file || !/^image\/(jpeg|png|webp)$/i.test(file.type)) { resetEditPhoto(); return; }
+    clearEditObjectUrl();
+    peObjectUrl = URL.createObjectURL(file);
+    setEditPhoto(peObjectUrl);
+  });
+}
+function openMemberProfile(row) {
+  if (!profileModal || !row) return;
+  profileTrigger = row;
+  var d = row.dataset;
+  document.getElementById('profile-name').textContent = d.name || 'Member';
+  document.getElementById('profile-email').textContent = d.email || '';
+  document.getElementById('profile-initials').textContent = d.initials || '?';
+  var photo = document.getElementById('profile-photo');
+  var initials = document.getElementById('profile-initials');
+  if (d.photo) {
+    photo.hidden = false;
+    initials.hidden = true;
+    photo.onerror = function () { photo.hidden = true; initials.hidden = false; };
+    photo.src = d.photo;
+    photo.alt = 'Profile photo of ' + (d.name || 'member');
+  } else {
+    photo.hidden = true;
+    photo.removeAttribute('src');
+    initials.hidden = false;
+  }
+  var status = document.getElementById('profile-status');
+  status.textContent = d.status || '—';
+  status.className = 'pill ' + (d.state || 'none');
+  document.getElementById('profile-inside').hidden = d.inside !== '1';
+  document.getElementById('profile-expires').textContent = d.expires || '—';
+  document.getElementById('profile-expires-sub').textContent = d.expiresSub || '';
+  document.getElementById('profile-last-visit').textContent = d.lastVisit || '—';
+  document.getElementById('profile-visits').textContent = d.visits || '0';
+  document.getElementById('profile-joined').textContent = d.joined || '—';
+  var rfid = document.getElementById('profile-rfid');
+  if (d.rfid) {
+    rfid.textContent = d.rfid;
+    rfid.className = 'profile-value mono is-linked';
+  } else {
+    rfid.textContent = 'Not linked';
+    rfid.className = 'profile-value mono muted';
+  }
+  document.getElementById('profile-edit-id').value = d.id || '';
+  document.getElementById('profile-edit-name').value = d.name || '';
+  document.getElementById('profile-edit-email').value = d.email || '';
+  profileEditCurrentPhoto = d.photo || '';
+  cancelProfileEdit(false);
+  profileModal.classList.add('open');
+  document.body.classList.add('modal-open');
+  var close = profileModal.querySelector('.modal-close');
+  if (close) close.focus();
+}
+function closeProfile() {
+  if (!profileModal) return;
+  cancelProfileEdit(false);
+  profileModal.classList.remove('open');
+  document.body.classList.remove('modal-open');
+  if (profileTrigger) { try { profileTrigger.focus(); } catch (e) {} profileTrigger = null; }
+}
+if (profileModal) {
+  profileModal.addEventListener('click', function (e) { if (e.target === this) closeProfile(); });
+  var memberTable = document.querySelector('.members-table');
+  if (memberTable) {
+    memberTable.addEventListener('click', function (e) {
+      if (e.target.closest('.col-actions, button, a, form, input, label')) return;
+      var row = e.target.closest('tr.member-row');
+      if (row) openMemberProfile(row);
+    });
+    memberTable.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+      if (e.target.closest('.col-actions, button, a, form, input, label')) return;
+      var row = e.target.closest('tr.member-row');
+      if (row && e.target === row) { e.preventDefault(); openMemberProfile(row); }
+    });
+  }
+}
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape' && profileModal && profileModal.classList.contains('open')) closeProfile();
 });
 </script>
 </body>

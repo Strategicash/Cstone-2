@@ -1,7 +1,10 @@
 <?php
 require_once __DIR__ . '/../config.php';
+require_once __DIR__ . '/rbac.php';
 
-if (isset($_SESSION['user_id']) && ($_SESSION['role'] ?? '') === 'admin') {
+staff_ensure_schema($conn);
+
+if (isset($_SESSION['user_id']) && in_array($_SESSION['role'] ?? '', ['admin', 'staff'], true)) {
     header('Location: admin.php');
     exit;
 }
@@ -48,7 +51,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $user = $stmt->get_result()->fetch_assoc();
             $stmt->close();
 
-            if (!$user || $user['role'] !== 'admin' || !password_verify($password, $user['password'])) {
+            if (!$user || !in_array($user['role'], ['admin', 'staff'], true) || !password_verify($password, $user['password'])) {
                 $error = 'Invalid credentials';
 
                 if ($throttle_available) {

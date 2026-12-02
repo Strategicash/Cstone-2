@@ -6,6 +6,103 @@ if (isset($_SESSION['user_id'])) {
     if (($_SESSION['role'] ?? '') === 'admin') { header('Location: staff/admin.php'); exit; }
     else                                       { header('Location: dashboard.php'); exit; }
 }
+
+// Public page: read-only queries. Never create/alter schema or print DB errors here.
+$siteSettings = [];
+$sitePrices = [];
+$settingsOk = false;
+
+try {
+    $result = $conn->query("SELECT skey, sval FROM gym_settings");
+    if ($result) {
+        $settingsOk = true;
+        while ($row = $result->fetch_assoc()) {
+            $siteSettings[(string)$row['skey']] = (string)$row['sval'];
+        }
+        $result->close();
+    }
+
+    $result = $conn->query("SELECT duration_days, price FROM membership_plans");
+    if ($result) {
+        while ($row = $result->fetch_assoc()) {
+            $days = (int)$row['duration_days'];
+            if ($days > 0) {
+                $sitePrices[$days] = (float)$row['price'];
+            }
+        }
+        $result->close();
+    }
+} catch (Throwable $e) {
+    $siteSettings = [];
+    $sitePrices = [];
+    $settingsOk = false;
+}
+
+$sitePlaceholders = [
+    'gym_name' => 'FitX Training Club',
+    'gym_address' => 'Street, Barangay, City, Province',
+    'gym_phone' => '09XX XXX XXXX',
+    'gym_email' => 'hello@yourgym.com',
+    'about_text' => 'FitX Training Club is a neighborhood gym where getting started is easy and staying consistent is even easier. Tell members about your story here.',
+    'hours_weekday' => '0:00 AM – 0:00 PM',
+    'hours_saturday' => '0:00 AM – 0:00 PM',
+    'hours_sunday' => '0:00 AM – 0:00 PM',
+];
+
+if (!$settingsOk) {
+    $siteSettings = array_merge($sitePlaceholders, $siteSettings);
+}
+
+$gymName = trim((string)($siteSettings['gym_name'] ?? ''));
+if ($gymName === '') { $gymName = $sitePlaceholders['gym_name']; }
+$gymNameParts = preg_split('/\s+/', $gymName, 2);
+$gymNameFirst = $gymNameParts[0] ?? $gymName;
+$gymNameRest = $gymNameParts[1] ?? '';
+
+$siteAddress = trim((string)($siteSettings['gym_address'] ?? ''));
+$sitePhone = trim((string)($siteSettings['gym_phone'] ?? ''));
+$siteEmail = trim((string)($siteSettings['gym_email'] ?? ''));
+
+$aboutText = trim((string)($siteSettings['about_text'] ?? ''));
+if ($aboutText === '') { $aboutText = $sitePlaceholders['about_text']; }
+
+$hoursWeekday = trim((string)($siteSettings['hours_weekday'] ?? ''));
+$hoursSaturday = trim((string)($siteSettings['hours_saturday'] ?? ''));
+$hoursSunday = trim((string)($siteSettings['hours_sunday'] ?? ''));
+
+$storedPrices = [];
+foreach ([1 => 'daily_price', 7 => 'weekly_price', 30 => 'monthly_price', 90 => 'quarterly_price', 365 => 'annual_price'] as $days => $key) {
+    $rawPrice = trim((string)($siteSettings[$key] ?? ''));
+    if ($rawPrice !== '' && is_numeric($rawPrice)) {
+        $storedPrices[$days] = (float)$rawPrice;
+    } elseif (isset($sitePrices[$days])) {
+        $storedPrices[$days] = (float)$sitePrices[$days];
+    }
+}
+
+if (!function_exists('site_price_label')) {
+    function site_price_label($price): string
+    {
+        $amount = (float)$price;
+        if ($amount <= 0) { return 'Ask the front desk'; }
+        $decimals = abs($amount - round($amount)) < 0.005 ? 0 : 2;
+        return '₱' . number_format($amount, $decimals);
+    }
+}
+
+$dailyPrice = (float)($storedPrices[1] ?? 0);
+$weeklyPrice = (float)($storedPrices[7] ?? 0);
+$monthlyPrice = (float)($storedPrices[30] ?? 0);
+$quarterlyPrice = (float)($storedPrices[90] ?? 0);
+$annualPrice = (float)($storedPrices[365] ?? 0);
+
+$socialLinks = [];
+foreach (['facebook_url' => 'Facebook', 'instagram_url' => 'Instagram'] as $key => $label) {
+    $url = trim((string)($siteSettings[$key] ?? ''));
+    if ($url === '' || !filter_var($url, FILTER_VALIDATE_URL)) { continue; }
+    if (strtolower((string)parse_url($url, PHP_URL_SCHEME)) !== 'https') { continue; }
+    $socialLinks[$label] = $url;
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -19,7 +116,7 @@ if (isset($_SESSION['user_id'])) {
   <link rel="manifest" href="manifest.json"/>
   <link rel="apple-touch-icon" href="icons/icon-180.png"/>
   <meta name="description" content="FitX Training Club - RFID tap-in access, membership tiers and mobile app integration."/>
-  <title>FitX Training Club</title>
+  <title><?= htmlspecialchars($gymName) ?></title>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -197,7 +294,7 @@ if (isset($_SESSION['user_id'])) {
 <!-- ================= NAV ================= -->
 <header class="nav" id="nav">
   <div class="wrap nav-in">
-    <a href="#home" class="logo">FitX <span>Training Club</span></a>
+    <a href="#home" class="logo"><?= htmlspecialchars($gymNameFirst) ?><?php if ($gymNameRest !== ''): ?> <span><?= htmlspecialchars($gymNameRest) ?></span><?php endif; ?></a>
 
     <button type="button" class="nav-toggle" id="navToggle" aria-label="Open menu" aria-controls="navLinks" aria-expanded="false">&#9776;</button>
 
@@ -242,8 +339,7 @@ if (isset($_SESSION['user_id'])) {
       <div class="eyebrow">About FitX</div>
       <h2 class="h2">A training club built around its members</h2>
       <p class="lead">
-        <!-- EDIT: write 2-3 sentences about FitX Training Club (who you are, where you started, what you stand for). -->
-        FitX Training Club is a neighborhood gym where getting started is easy and staying consistent is even easier. Tell members about your story here.
+        <?= nl2br(htmlspecialchars($aboutText)) ?>
       </p>
       <ul class="about-list">
         <li>Clean, well-equipped training floor</li>
@@ -320,7 +416,11 @@ if (isset($_SESSION['user_id'])) {
     <div class="plans" style="text-align:left">
       <div class="plan">
         <div class="plan-name">Monthly</div>
-        <div class="plan-price">&#8369;000 <small>/ month</small></div>
+        <?php if ($monthlyPrice > 0): ?>
+        <div class="plan-price"><?= htmlspecialchars(site_price_label($monthlyPrice)) ?> <small>/ month</small></div>
+        <?php else: ?>
+        <div class="plan-price">Ask the front desk</div>
+        <?php endif; ?>
         <div class="plan-note">Pay month to month</div>
         <ul>
           <li>Full gym access</li>
@@ -333,7 +433,11 @@ if (isset($_SESSION['user_id'])) {
       <div class="plan pop">
         <div class="plan-tag">Most popular</div>
         <div class="plan-name">Quarterly</div>
-        <div class="plan-price">&#8369;000 <small>/ 3 months</small></div>
+        <?php if ($quarterlyPrice > 0): ?>
+        <div class="plan-price"><?= htmlspecialchars(site_price_label($quarterlyPrice)) ?> <small>/ 3 months</small></div>
+        <?php else: ?>
+        <div class="plan-price">Ask the front desk</div>
+        <?php endif; ?>
         <div class="plan-note">Save compared to monthly</div>
         <ul>
           <li>Full gym access</li>
@@ -346,7 +450,11 @@ if (isset($_SESSION['user_id'])) {
 
       <div class="plan">
         <div class="plan-name">Annual</div>
-        <div class="plan-price">&#8369;000 <small>/ year</small></div>
+        <?php if ($annualPrice > 0): ?>
+        <div class="plan-price"><?= htmlspecialchars(site_price_label($annualPrice)) ?> <small>/ year</small></div>
+        <?php else: ?>
+        <div class="plan-price">Ask the front desk</div>
+        <?php endif; ?>
         <div class="plan-note">Best value for regulars</div>
         <ul>
           <li>Full gym access</li>
@@ -357,7 +465,7 @@ if (isset($_SESSION['user_id'])) {
         <a href="#contact" class="btn-outline">Ask About Annual</a>
       </div>
     </div>
-    <p class="plans-foot">Prices are for illustration. Ask the front desk for the latest rates and promos.</p>
+    <p class="plans-foot">Daily pass <?= htmlspecialchars(site_price_label($dailyPrice)) ?> &middot; Weekly <?= htmlspecialchars(site_price_label($weeklyPrice)) ?></p>
   </div>
 </section>
 
@@ -370,27 +478,32 @@ if (isset($_SESSION['user_id'])) {
 
     <div class="contact" style="text-align:left">
       <div class="info-list">
-        <!-- EDIT every line below with the real details -->
+        <?php if ($siteAddress !== ''): ?>
         <div class="info">
           <div class="info-ic">&#128205;</div>
-          <div><h4>Address</h4><p>Street, Barangay, City, Province</p></div>
+          <div><h4>Address</h4><p><?= htmlspecialchars($siteAddress) ?></p></div>
         </div>
+        <?php endif; ?>
+        <?php if ($sitePhone !== ''): ?>
         <div class="info">
           <div class="info-ic">&#128222;</div>
-          <div><h4>Phone</h4><p>09XX XXX XXXX</p></div>
+          <div><h4>Phone</h4><p><?= htmlspecialchars($sitePhone) ?></p></div>
         </div>
+        <?php endif; ?>
+        <?php if ($siteEmail !== ''): ?>
         <div class="info">
           <div class="info-ic">&#9993;</div>
-          <div><h4>Email</h4><p>hello@yourgym.com</p></div>
+          <div><h4>Email</h4><p><?= htmlspecialchars($siteEmail) ?></p></div>
         </div>
+        <?php endif; ?>
         <div class="info">
           <div class="info-ic">&#128339;</div>
           <div style="flex:1">
             <h4>Opening Hours</h4>
             <table class="hours">
-              <tr><td>Monday &ndash; Friday</td><td>0:00 AM &ndash; 0:00 PM</td></tr>
-              <tr><td>Saturday</td><td>0:00 AM &ndash; 0:00 PM</td></tr>
-              <tr><td>Sunday</td><td>0:00 AM &ndash; 0:00 PM</td></tr>
+              <tr><td>Monday &ndash; Friday</td><td><?= $hoursWeekday !== '' ? nl2br(htmlspecialchars($hoursWeekday)) : '&mdash;' ?></td></tr>
+              <tr><td>Saturday</td><td><?= $hoursSaturday !== '' ? nl2br(htmlspecialchars($hoursSaturday)) : '&mdash;' ?></td></tr>
+              <tr><td>Sunday</td><td><?= $hoursSunday !== '' ? nl2br(htmlspecialchars($hoursSunday)) : '&mdash;' ?></td></tr>
             </table>
           </div>
         </div>
@@ -419,12 +532,18 @@ if (isset($_SESSION['user_id'])) {
 
 <footer>
   <div class="wrap foot-in">
-    <div>&copy; <?= date('Y') ?> FitX Training Club. All rights reserved.</div>
+    <div>&copy; <?= date('Y') ?> <?= htmlspecialchars($gymName) ?>. All rights reserved.</div>
     <div class="foot-links">
       <a href="#about">About</a>
       <a href="#features">Why FitX</a>
       <a href="#plans">Plans</a>
       <a href="#contact">Contact</a>
+      <?php if (isset($socialLinks['Facebook'])): ?>
+      <a href="<?= htmlspecialchars($socialLinks['Facebook']) ?>" target="_blank" rel="noopener noreferrer">Facebook</a>
+      <?php endif; ?>
+      <?php if (isset($socialLinks['Instagram'])): ?>
+      <a href="<?= htmlspecialchars($socialLinks['Instagram']) ?>" target="_blank" rel="noopener noreferrer">Instagram</a>
+      <?php endif; ?>
     </div>
   </div>
 </footer>

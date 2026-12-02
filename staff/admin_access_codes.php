@@ -1,10 +1,12 @@
 <?php
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/guard.php';
-if (!isset($_SESSION['user_id']) || $_SESSION['role'] !== 'admin') {
-    header('Location: ../index.php'); exit;
-}
+staff_require_access('checkins');
 $admin_name = $_SESSION['full_name'] ?? 'Admin';
+$can_members = staff_can_access('members');
+$can_payments = staff_can_access('payments');
+$can_reports = staff_can_access('reports');
+$can_settings = staff_can_access('settings');
 
 $codes = $conn->query("SELECT ac.id, ac.code, ac.status, ac.generated_at, ac.used_at, u.full_name AS used_by_name
                         FROM access_codes ac
@@ -414,18 +416,30 @@ $codes = $conn->query("SELECT ac.id, ac.code, ac.status, ac.generated_at, ac.use
     <div class="side-group-label">Main</div>
     <a href="admin.php" class="side-link"><span class="side-ico" aria-hidden="true">⊞</span> Dashboard</a>
 
+    <?php if ($can_members || $can_payments): ?>
     <div class="side-group-label">Membership &amp; Sales</div>
+    <?php if ($can_members): ?>
     <a href="all_members.php" class="side-link"><span class="side-ico" aria-hidden="true">👥</span> Members</a>
+    <?php endif; ?>
+    <?php if ($can_payments): ?>
     <a href="payments.php" class="side-link"><span class="side-ico" aria-hidden="true">💳</span> Payments</a>
+    <?php endif; ?>
+    <?php endif; ?>
 
     <div class="side-group-label">Access &amp; Hardware</div>
     <a href="admin_access_codes.php" class="side-link active" aria-current="page"><span class="side-ico" aria-hidden="true">🔑</span> Access Codes</a>
     <a href="admin_enroll_rfid.php" class="side-link"><span class="side-ico" aria-hidden="true">🏷️</span> Enroll RFID</a>
     <a href="admin_checkin.php" class="side-link"><span class="side-ico" aria-hidden="true">🚪</span> Check-In Kiosk</a>
 
+    <?php if ($can_reports || $can_settings): ?>
     <div class="side-group-label">System</div>
+    <?php if ($can_reports): ?>
     <a href="analytics.php" class="side-link"><span class="side-ico" aria-hidden="true">📊</span> Analytics</a>
+    <?php endif; ?>
+    <?php if ($can_settings): ?>
     <a href="settings.php" class="side-link"><span class="side-ico" aria-hidden="true">⚙️</span> Settings</a>
+    <?php endif; ?>
+    <?php endif; ?>
   </nav>
   <div class="side-bottom">
     <div class="side-chip">

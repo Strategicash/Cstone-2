@@ -1,8 +1,12 @@
 <?php
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/guard.php';
-if (!isset($_SESSION['user_id'])) { header('Location: ../index.php'); exit; }
-if ($_SESSION['role'] !== 'admin') { header('Location: ../index.php'); exit; }
+
+$is_admin = staff_is_admin();
+$can_payments = staff_can_access('payments');
+$can_members  = staff_can_access('members');
+$can_checkins = staff_can_access('checkins');
+$can_reports  = staff_can_access('reports');
 
 require_once __DIR__ . '/../visit_helpers.php';
 auto_close_stale_visits($conn);
@@ -87,7 +91,6 @@ $recent_payments = $r->fetch_all(MYSQLI_ASSOC); $r->close();
 
 $rev = $conn->query("SELECT SUM(amount) as total FROM payments WHERE status='paid' AND MONTH(paid_at)=MONTH(NOW()) AND YEAR(paid_at)=YEAR(NOW())")->fetch_assoc();
 $rev_total = $rev['total'] ?? 0;
-$conn->close();
 
 // Helper: human-readable time ago
 function time_ago($datetime) {
@@ -432,18 +435,32 @@ function duration_label($minutes) {
     <div class="side-group-label">Main</div>
     <a href="admin.php" class="side-link active"><span class="side-ico" aria-hidden="true">⊞</span> Dashboard</a>
 
+    <?php if ($can_members || $can_payments): ?>
     <div class="side-group-label">Membership &amp; Sales</div>
+    <?php if ($can_members): ?>
     <a href="all_members.php" class="side-link"><span class="side-ico" aria-hidden="true">👥</span> Members</a>
+    <?php endif; ?>
+    <?php if ($can_payments): ?>
     <a href="payments.php" class="side-link"><span class="side-ico" aria-hidden="true">💳</span> Payments</a>
+    <?php endif; ?>
+    <?php endif; ?>
 
+    <?php if ($can_checkins): ?>
     <div class="side-group-label">Access &amp; Hardware</div>
     <a href="admin_access_codes.php" class="side-link"><span class="side-ico" aria-hidden="true">🔑</span> Access Codes</a>
     <a href="admin_enroll_rfid.php" class="side-link"><span class="side-ico" aria-hidden="true">🏷️</span> Enroll RFID</a>
     <a href="admin_checkin.php" class="side-link"><span class="side-ico" aria-hidden="true">🚪</span> Check-In Kiosk</a>
+    <?php endif; ?>
 
+    <?php if ($can_reports || staff_can_access('settings')): ?>
     <div class="side-group-label">System</div>
+    <?php if ($can_reports): ?>
     <a href="analytics.php" class="side-link"><span class="side-ico" aria-hidden="true">📊</span> Analytics</a>
+    <?php endif; ?>
+    <?php if (staff_can_access('settings')): ?>
     <a href="settings.php" class="side-link"><span class="side-ico" aria-hidden="true">⚙️</span> Settings</a>
+    <?php endif; ?>
+    <?php endif; ?>
   </nav>
   <div class="side-bottom">
     <div class="side-chip">
@@ -479,16 +496,18 @@ function duration_label($minutes) {
 <div class="page-header">
   <div class="page-header-inner">
     <div class="page-header-copy">
-      <div class="banner-eyebrow">Admin Control Panel</div>
+      <div class="banner-eyebrow"><?= $is_admin ? 'Admin Control Panel' : 'Staff Control Panel' ?></div>
       <h1 class="banner-title">FitX Training Club</h1>
       <div class="banner-sub">Welcome back, <strong><?= htmlspecialchars($admin_name) ?></strong> &mdash; <?= date('l, F j, Y') ?></div>
     </div>
+    <?php if ($can_reports): ?>
     <div class="banner-right">
       <div class="revenue-chip">
         <div class="banner-rev-val">₱<?= number_format($rev_total, 0) ?></div>
         <div class="banner-rev-lbl">Revenue this month</div>
       </div>
     </div>
+    <?php endif; ?>
   </div>
 </div>
 
@@ -502,8 +521,13 @@ function duration_label($minutes) {
     <?php endif; ?>
   <?php endif; ?>
 
+  <?php if (isset($_GET['restricted'])): ?>
+    <div class="alert-amber" role="alert"><strong>Access Restricted.</strong> You do not have permission to open that section. Ask an administrator to enable it in Staff Permissions.</div>
+  <?php endif; ?>
+
   <!-- Stats -->
   <div class="stats-grid" id="live-stats">
+    <?php if ($can_members): ?>
     <div class="scard">
       <div class="scard-icon ic-blue">👥</div>
       <div class="scard-copy">
@@ -512,6 +536,8 @@ function duration_label($minutes) {
         <div class="scard-note">Registered accounts</div>
       </div>
     </div>
+    <?php endif; ?>
+    <?php if ($can_checkins): ?>
     <div class="scard">
       <div class="scard-icon ic-green">🟢</div>
       <div class="scard-copy">
@@ -528,6 +554,8 @@ function duration_label($minutes) {
         <div class="scard-note">Unique visits · <?= $checked_out_today ?> checked out</div>
       </div>
     </div>
+    <?php endif; ?>
+    <?php if ($can_payments): ?>
     <div class="scard">
       <div class="scard-icon ic-red">⏳</div>
       <div class="scard-copy">
@@ -536,12 +564,15 @@ function duration_label($minutes) {
         <div class="scard-note"><?= $pending_payments > 0 ? 'Awaiting verification' : 'All clear' ?></div>
       </div>
     </div>
+    <?php endif; ?>
   </div>
 
   <!-- Two columns -->
+  <?php if ($can_payments || $can_checkins): ?>
   <div class="two-col">
 
     <!-- Recent Payments feed -->
+    <?php if ($can_payments): ?>
     <div class="section">
       <div class="section-head">
         <span class="section-title">Recent Payments</span>
@@ -567,8 +598,10 @@ function duration_label($minutes) {
       </div>
       <?php endif; ?>
     </div>
+    <?php endif; ?>
 
     <!-- Currently Checked In -->
+    <?php if ($can_checkins): ?>
     <div class="section" id="live-active">
       <div class="section-head">
         <span class="section-title">Currently Checked In</span>
@@ -600,12 +633,16 @@ function duration_label($minutes) {
       </div>
       <?php endif; ?>
     </div>
+    <?php endif; ?>
 
   </div>
+  <?php endif; ?>
 
   <!-- Recent Check-Outs + Revenue -->
+  <?php if ($can_checkins || $can_reports): ?>
   <div class="two-col">
 
+    <?php if ($can_checkins): ?>
     <div class="section">
       <div class="section-head">
         <span class="section-title">Recent Check-Outs</span>
@@ -631,7 +668,9 @@ function duration_label($minutes) {
       </div>
       <?php endif; ?>
     </div>
+    <?php endif; ?>
 
+  <?php if ($can_reports): ?>
   <div class="section">
     <div class="section-head">
       <span class="section-title">Revenue Summary — <?= date('F Y') ?></span>
@@ -647,10 +686,13 @@ function duration_label($minutes) {
       </div>
     </div>
   </div>
+  <?php endif; ?>
 
   </div>
+  <?php endif; ?>
 
   <!-- All Members -->
+  <?php if ($can_members): ?>
   <div class="section full-col">
     <div class="section-head">
       <span class="section-title">All Members</span>
@@ -680,6 +722,7 @@ function duration_label($minutes) {
       </table>
     </div>
   </div>
+  <?php endif; ?>
 
 </div><!-- /.main -->
 
@@ -798,9 +841,8 @@ function duration_label($minutes) {
         var doc = new DOMParser().parseFromString(html, 'text/html');
         var nS = doc.getElementById('live-stats'), nA = doc.getElementById('live-active');
         var cS = document.getElementById('live-stats'), cA = document.getElementById('live-active');
-        if (!nS || !nA || !cS || !cA) return;
-        if (cS.textContent !== nS.textContent) cS.innerHTML = nS.innerHTML;
-        if (ids(cA) !== ids(nA)) {
+        if (nS && cS && cS.textContent !== nS.textContent) cS.innerHTML = nS.innerHTML;
+        if (nA && cA && ids(cA) !== ids(nA)) {
           cA.innerHTML = nA.innerHTML;
           var now = Date.now();
           cA.querySelectorAll('.dur, .ago').forEach(function (e) { e.dataset.t = now; });

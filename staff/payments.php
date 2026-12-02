@@ -2,11 +2,150 @@
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../membership_helpers.php';
 require_once __DIR__ . '/guard.php';
-if (!isset($_SESSION['user_id'])) { header('Location: ../index.php'); exit; }
-if (($_SESSION['role'] ?? '') !== 'admin') { header('Location: ../index.php'); exit; }
+staff_require_access('payments');
 $admin_name = $_SESSION['full_name'] ?? 'Admin';
+$can_members = staff_can_access('members');
+$can_checkins = staff_can_access('checkins');
+$can_reports = staff_can_access('reports');
+$can_settings = staff_can_access('settings');
 
 ensure_membership_schema($conn);
+
+// CSRF token for the manual walk-in payment form.
+if (empty($_SESSION['csrf'])) { $_SESSION['csrf'] = bin2hex(random_bytes(32)); }
+
+$payments_flash = null;
+if (!empty($_SESSION['payments_flash'])) {
+    $payments_flash = $_SESSION['payments_flash'];
+    unset($_SESSION['payments_flash']);
+}
+$manual_open = $payments_flash && ($payments_flash['type'] ?? '') === 'error';
+
+// ---- Record a walk-in payment (approved immediately) -----------------------
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['record_walkin_payment'])) {
+    if (!hash_equals($_SESSION['csrf'], (string)($_POST['csrf'] ?? ''))) {
+        http_response_code(403); exit('Invalid request.');
+    }
+
+    $user_id = (int)($_POST['user_id'] ?? 0);
+    $plan_key = trim((string)($_POST['plan_key'] ?? ''));
+    $payment_method = trim((string)($_POST['payment_method'] ?? 'Cash'));
+    $allowed_methods = ['Cash', 'GCash', 'Bank Transfer', 'Maya', 'Other'];
+    if (!in_array($payment_method, $allowed_methods, true)) {
+        $payment_method = 'Cash';
+    }
+
+    $plan = null;
+    $plan_id_for_insert = null;
+    $plan_name = '';
+    $plan_duration_days = 0;
+    $amount = 0.0;
+    $error = '';
+
+    if ($user_id <= 0) {
+        $error = 'Please select a member.';
+    }
+    if ($error === '') {
+        $s = payments_prepare($conn, "SELECT id FROM users WHERE id = ? AND role = 'member' LIMIT 1", 'i', [$user_id]);
+        $member = $s ? payments_fetch_one($s) : null;
+        if ($s) {
+            $s->close();
+        }
+        if (!$member) {
+            $error = 'That member could not be found.';
+        }
+    }
+
+    if ($error === '' && preg_match('/^id:(\d+)$/', $plan_key, $m)) {
+        $plan_id = (int)$m[1];
+        $s = payments_prepare($conn, "SELECT id, plan_name, duration_days, price FROM membership_plans WHERE id = ? AND is_active = 1 LIMIT 1", 'i', [$plan_id]);
+        $plan = $s ? payments_fetch_one($s) : null;
+        if ($s) {
+            $s->close();
+        }
+        if (!$plan) {
+            $error = 'The selected membership preset is no longer available.';
+        } else {
+            $plan_id_for_insert = (int)$plan['id'];
+            $plan_name = (string)$plan['plan_name'];
+            $plan_duration_days = (int)$plan['duration_days'];
+            $amount = round((float)$plan['price'], 2);
+        }
+    } elseif ($error === '' && preg_match('/^days:(\d+)$/', $plan_key, $m)) {
+        $fallback_days = (int)$m[1];
+        $setting_keys = membership_price_setting_keys();
+        $labels = membership_plan_labels();
+        if (!isset($setting_keys[$fallback_days])) {
+            $error = 'The selected membership preset is not valid.';
+        } else {
+            $raw_price = membership_get_setting($conn, $setting_keys[$fallback_days], null);
+            if ($raw_price === null || (float)$raw_price <= 0) {
+                $error = 'This membership preset has no configured price.';
+            } else {
+                $plan_name = $labels[$fallback_days] ?? ($fallback_days . '-Day Pass');
+                $plan_duration_days = $fallback_days;
+                $amount = round((float)$raw_price, 2);
+            }
+        }
+    } elseif ($error === '') {
+        $error = 'Please choose a membership preset.';
+    }
+
+    if ($error === '' && ($amount <= 0 || $plan_duration_days <= 0 || $plan_name === '')) {
+        $error = 'This membership preset has no valid price configured.';
+    }
+
+    if ($error !== '') {
+        $_SESSION['payments_flash'] = ['type' => 'error', 'text' => $error];
+        header('Location: payments.php');
+        exit;
+    }
+
+    $conn->begin_transaction();
+    try {
+        $s = payments_prepare($conn, "SELECT expires_at FROM payments
+                             WHERE user_id = ? AND status = 'paid' AND expires_at IS NOT NULL
+                             ORDER BY expires_at DESC LIMIT 1 FOR UPDATE", 'i', [$user_id]);
+        if (!$s) {
+            throw new RuntimeException('Unable to prepare current expiry lookup');
+        }
+        $expiry_row = payments_fetch_one($s);
+        $s->close();
+        $current_expiry = $expiry_row['expires_at'] ?? null;
+
+        $today = date('Y-m-d 00:00:00');
+        $base = ($current_expiry && strtotime($current_expiry) >= strtotime($today)) ? $current_expiry : $today;
+        $expires_at = date('Y-m-d H:i:s', strtotime($base . ' +' . $plan_duration_days . ' days'));
+
+        $description = 'Walk-In — ' . $plan_name . ' (' . $payment_method . ')';
+        $amount_value = number_format($amount, 2, '.', '');
+        try {
+            $reference_number = 'WI-' . date('Ymd-His') . '-' . strtoupper(bin2hex(random_bytes(3)));
+        } catch (Throwable $e) {
+            $reference_number = 'WI-' . date('Ymd-His') . '-' . strtoupper(uniqid());
+        }
+
+        $plan_id_value = $plan_id_for_insert !== null ? (int)$plan_id_for_insert : 0;
+        if (!payments_execute($conn, "INSERT INTO payments
+            (user_id, description, amount, status, reference_number, plan_id, plan_duration_days, paid_at, expires_at)
+            VALUES (?, ?, ?, 'paid', ?, NULLIF(?, 0), ?, NOW(), ?)", 'isdsiis', [$user_id, $description, $amount_value, $reference_number, $plan_id_value, $plan_duration_days, $expires_at])) {
+            throw new RuntimeException('Unable to record manual payment');
+        }
+
+        payments_execute($conn, "UPDATE users SET tier = 'premium' WHERE id = ? AND role = 'member'", 'i', [$user_id]);
+
+        $conn->commit();
+    } catch (Throwable $e) {
+        try { $conn->rollback(); } catch (Throwable $e2) {}
+        error_log('Walk-in payment failed: ' . $e->getMessage());
+        $_SESSION['payments_flash'] = ['type' => 'error', 'text' => 'Unable to record the walk-in payment. Please try again.'];
+        header('Location: payments.php');
+        exit;
+    }
+
+    header('Location: payments.php?status=paid&recorded=1');
+    exit;
+}
 
 function payment_plan_days($description, $amount) {
     $d = strtolower((string)$description);
@@ -26,28 +165,138 @@ function payment_plan_label($days) {
     return $labels[$days] ?? $days . ' Days';
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['payment_id'])) {
+function payments_bind($stmt, $types, $params) {
+    if ($types === '' || !$params) {
+        return true;
+    }
+    $params = array_values($params);
+    if (strlen($types) !== count($params)) {
+        return false;
+    }
+    $refs = [];
+    foreach ($params as $i => $value) {
+        $refs[$i] = &$params[$i];
+    }
+    return $stmt->bind_param($types, ...$refs);
+}
+
+function payments_fetch_rows($stmt) {
+    if (method_exists($stmt, 'get_result')) {
+        $result = @$stmt->get_result();
+        if ($result instanceof mysqli_result) {
+            return $result->fetch_all(MYSQLI_ASSOC);
+        }
+    }
+    $rows = [];
+    $meta = @$stmt->result_metadata();
+    if (!$meta) {
+        return $rows;
+    }
+    $columns = [];
+    while ($field = $meta->fetch_field()) {
+        $columns[] = $field->name;
+    }
+    $meta->free();
+    if (!$columns) {
+        return $rows;
+    }
+    $values = [];
+    foreach ($columns as $name) {
+        $values[$name] = null;
+    }
+    $refs = [];
+    foreach ($columns as $name) {
+        $refs[] = &$values[$name];
+    }
+    try {
+        $bind = new ReflectionMethod($stmt, 'bind_result');
+        $bind->invokeArgs($stmt, $refs);
+    } catch (Throwable $e) {
+        return $rows;
+    }
+    while ($stmt->fetch()) {
+        $rows[] = $values;
+    }
+    return $rows;
+}
+
+function payments_fetch_one($stmt) {
+    $rows = payments_fetch_rows($stmt);
+    return $rows ? $rows[0] : null;
+}
+
+function payments_prepare($conn, $sql, $types = '', $params = []) {
+    try {
+        $stmt = $conn->prepare($sql);
+        if (!$stmt) {
+            error_log('payments.php prepare failed: ' . $conn->error);
+            return null;
+        }
+        if (!payments_bind($stmt, $types, $params)) {
+            error_log('payments.php bind_param failed: ' . $stmt->error);
+            $stmt->close();
+            return null;
+        }
+        if (!$stmt->execute()) {
+            error_log('payments.php execute failed: ' . $stmt->error);
+            $stmt->close();
+            return null;
+        }
+        return $stmt;
+    } catch (Throwable $e) {
+        error_log('payments.php statement exception: ' . $e->getMessage());
+        return null;
+    }
+}
+
+function payments_execute($conn, $sql, $types = '', $params = []) {
+    $stmt = payments_prepare($conn, $sql, $types, $params);
+    if (!$stmt) {
+        return false;
+    }
+    $stmt->close();
+    return true;
+}
+
+function payments_rows($conn, $sql, $types = '', $params = []) {
+    $stmt = payments_prepare($conn, $sql, $types, $params);
+    if (!$stmt) {
+        return [];
+    }
+    $rows = payments_fetch_rows($stmt);
+    $stmt->close();
+    return $rows;
+}
+
+function payments_value($conn, $sql, $types = '', $params = [], $default = 0) {
+    $rows = payments_rows($conn, $sql, $types, $params);
+    if (!$rows || !isset($rows[0])) {
+        return $default;
+    }
+    $value = reset($rows[0]);
+    return ($value === null || $value === false) ? $default : $value;
+}
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['payment_id'])) {
     $payment_id = (int)($_POST['payment_id'] ?? 0);
 
-    $stmt = $conn->prepare("SELECT id, user_id, description, amount, plan_id, plan_duration_days FROM payments WHERE id = ? AND status = 'pending' LIMIT 1");
-    $stmt->bind_param("i", $payment_id);
-    $stmt->execute();
-    $payment = $stmt->get_result()->fetch_assoc();
-    $stmt->close();
+    $stmt = payments_prepare($conn, "SELECT id, user_id, description, amount, plan_id, plan_duration_days FROM payments WHERE id = ? AND status = 'pending' LIMIT 1", 'i', [$payment_id]);
+    $payment = $stmt ? payments_fetch_one($stmt) : null;
+    if ($stmt) {
+        $stmt->close();
+    }
 
     if ($payment) {
         $duration_days = membership_resolve_payment_days($conn, $payment, payment_plan_days($payment['description'], (float)$payment['amount']));
 
-        $stmt = $conn->prepare("SELECT MAX(expires_at) AS current_expiry FROM payments WHERE user_id = ? AND status = 'paid'");
-        $stmt->bind_param("i", $payment['user_id']);
-        $stmt->execute();
-        $current_expiry = $stmt->get_result()->fetch_assoc()['current_expiry'] ?? null;
-        $stmt->close();
+        $stmt = payments_prepare($conn, "SELECT MAX(expires_at) AS current_expiry FROM payments WHERE user_id = ? AND status = 'paid'", 'i', [$payment['user_id']]);
+        $expiry_row = $stmt ? payments_fetch_one($stmt) : null;
+        if ($stmt) {
+            $stmt->close();
+        }
+        $current_expiry = $expiry_row['current_expiry'] ?? null;
 
-        $stmt = $conn->prepare("UPDATE payments SET status = 'paid', paid_at = NOW(), expires_at = DATE_ADD(IF(? IS NULL OR ? < CURDATE(), CURDATE(), ?), INTERVAL ? DAY), plan_duration_days = ? WHERE id = ? AND status = 'pending'");
-        $stmt->bind_param("sssiii", $current_expiry, $current_expiry, $current_expiry, $duration_days, $duration_days, $payment_id);
-        $stmt->execute();
-        $stmt->close();
+        payments_execute($conn, "UPDATE payments SET status = 'paid', paid_at = NOW(), expires_at = DATE_ADD(IF(? IS NULL OR ? < CURDATE(), CURDATE(), ?), INTERVAL ? DAY), plan_duration_days = ? WHERE id = ? AND status = 'pending'", 'sssiii', [$current_expiry, $current_expiry, $current_expiry, $duration_days, $duration_days, $payment_id]);
     }
 
     header('Location: payments.php?approved=1');
@@ -57,26 +306,56 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['payment_id'])) {
 $filter = $_GET['status'] ?? 'pending';
 if (!in_array($filter, ['all', 'paid', 'pending'], true)) $filter = 'pending';
 
-$where = "1=1";
-if ($filter === 'paid') $where = "p.status = 'paid'";
-if ($filter === 'pending') $where = "p.status = 'pending'";
-
-$r = $conn->query("
+if ($filter === 'all') {
+    $list_where = '';
+    $list_types = '';
+    $list_params = [];
+} else {
+    $list_where = 'WHERE p.status = ?';
+    $list_types = 's';
+    $list_params = [$filter];
+}
+$rows = payments_rows($conn, "
     SELECT p.id AS payment_id, p.description, p.amount, p.status, p.paid_at,
-           p.proof_file, p.reference_number, p.plan_id, p.plan_duration_days,
-           u.id AS user_id, u.full_name, u.email, u.tier
+           p.proof_file, p.reference_number,
+           u.id AS user_id, u.full_name, u.email
     FROM payments p JOIN users u ON u.id = p.user_id
-    WHERE $where ORDER BY (p.status='pending') DESC, p.paid_at DESC
-");
-$rows = $r ? $r->fetch_all(MYSQLI_ASSOC) : [];
-if ($r) $r->close();
+    $list_where
+    ORDER BY (p.status = 'pending') DESC, p.paid_at DESC
+", $list_types, $list_params);
 
-// Stats
-$r = $conn->query("SELECT COUNT(*) c FROM payments WHERE status='pending'"); $pending_count = (int)$r->fetch_assoc()['c']; $r->close();
-$r = $conn->query("SELECT COUNT(*) c FROM payments WHERE status='paid'"); $paid_count = (int)$r->fetch_assoc()['c']; $r->close();
-$r = $conn->query("SELECT COUNT(*) c FROM users WHERE tier='premium'"); $premium_count = (int)$r->fetch_assoc()['c']; $r->close();
-$r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='paid' AND MONTH(paid_at)=MONTH(NOW()) AND YEAR(paid_at)=YEAR(NOW())"); $revenue_month = (float)$r->fetch_assoc()['t']; $r->close();
-$r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='paid'"); $revenue_all = (float)$r->fetch_assoc()['t']; $r->close();
+// Operational queue stats only. Revenue analytics live on analytics.php.
+$pending_count = (int)payments_value($conn, "SELECT COUNT(*) AS c FROM payments WHERE status = 'pending'");
+$paid_count = (int)payments_value($conn, "SELECT COUNT(*) AS c FROM payments WHERE status = 'paid'");
+$premium_count = (int)payments_value($conn, "SELECT COUNT(*) AS c FROM users WHERE tier = 'premium'");
+
+// Active presets served to the mobile app (membership_plans is the source of
+// truth). If the table has no rows yet, fall back to the same price settings
+// the admin settings page keeps in sync.
+$plans = payments_rows($conn, "SELECT id, plan_name, duration_days, price FROM membership_plans
+                   WHERE is_active = 1 ORDER BY sort_order ASC, duration_days ASC");
+if (!$plans) {
+    $fallback_keys = membership_price_setting_keys();
+    $fallback_labels = membership_plan_labels();
+    foreach ($fallback_keys as $days => $key) {
+        $value = membership_get_setting($conn, $key, null);
+        if ($value !== null && (float)$value > 0) {
+            $plans[] = [
+                'id'            => 0,
+                'plan_name'     => $fallback_labels[$days] ?? ($days . '-Day Pass'),
+                'duration_days' => $days,
+                'price'         => (float)$value,
+            ];
+        }
+    }
+}
+
+// Members available for a manual payment, including their current expiry so
+// the modal can preview the extension before saving.
+$payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
+                          (SELECT MAX(p.expires_at) FROM payments p
+                            WHERE p.user_id = u.id AND p.status = 'paid') AS expires_at
+                   FROM users u WHERE u.role = 'member' ORDER BY u.full_name ASC");
 ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
@@ -232,31 +511,24 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
     .banner-title { font-size: 23px; font-weight: 800; letter-spacing: -0.5px; line-height: 1.15; color: var(--text); }
     .banner-sub { font-size: 12px; color: var(--sub); margin-top: 3px; }
     .banner-sub strong { color: var(--muted); font-weight: 600; }
-    .banner-right { flex-shrink: 0; }
-    .revenue-chip { min-width: 168px; padding: 8px 13px; text-align: right; background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: 9px; }
-    .banner-rev-val { font-size: 21px; font-weight: 800; letter-spacing: -0.45px; line-height: 1.1; color: var(--accent); }
-    .banner-rev-lbl { font-size: 9px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--sub); margin-top: 2px; }
-
     .wrapper { width: 100%; max-width: 1360px; margin: 0 auto; padding: 18px 24px 26px; flex: 1; }
 
     .alert-green { display: flex; align-items: center; gap: 9px; background: var(--green-soft); border: 1px solid var(--green); color: var(--green); font-size: 12px; padding: 10px 13px; border-radius: 8px; margin-bottom: 14px; font-weight: 600; }
     .alert-green svg { width: 16px; height: 16px; flex-shrink: 0; }
+    .alert-red { display: flex; align-items: center; gap: 9px; background: var(--red-soft); border: 1px solid var(--red); color: var(--red); font-size: 12px; padding: 10px 13px; border-radius: 8px; margin-bottom: 14px; font-weight: 600; }
     .notice { display: flex; align-items: flex-start; gap: 9px; background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: 9px; padding: 10px 13px; margin-bottom: 14px; font-size: 11.5px; line-height: 1.55; color: var(--muted); }
     .notice svg { width: 15px; height: 15px; flex-shrink: 0; margin-top: 1px; color: var(--accent); }
     .notice strong { color: var(--text); font-weight: 700; }
 
-    .stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .stats-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
     .scard { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; display: flex; align-items: center; gap: 12px; min-width: 0; box-shadow: var(--shadow-sm); transition: border-color 0.15s, background 0.2s, transform 0.15s; }
     .scard:hover { border-color: var(--border2); }
     .scard-icon { width: 40px; height: 40px; border-radius: 9px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .scard-icon svg { width: 19px; height: 19px; }
-    .scard-icon.ic-orange { background: var(--accent-soft); color: var(--accent); }
     .scard-icon.ic-amber { background: var(--amber-soft); color: var(--amber); }
     .scard-icon.ic-green { background: var(--green-soft); color: var(--green); }
-    .scard-icon.ic-blue { background: var(--blue-soft); color: var(--blue); }
     .scard-copy { min-width: 0; }
     .scard-val { font-size: 23px; font-weight: 800; letter-spacing: -0.6px; line-height: 1.05; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .scard-val.money { color: var(--accent); font-size: 22px; }
     .scard-val.pending { color: var(--amber); }
     .scard-val.paid { color: var(--green); }
     .scard-lbl { font-size: 11.5px; color: var(--muted); margin-top: 2px; font-weight: 600; }
@@ -271,6 +543,8 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
     .btn-ghost { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); color: var(--muted); font-family: var(--font); font-size: 10.5px; font-weight: 700; cursor: pointer; transition: color 0.15s, border-color 0.15s, background 0.15s; }
     .btn-ghost svg { width: 13px; height: 13px; }
     .btn-ghost:hover { color: var(--accent); border-color: var(--accent-border); background: var(--accent-soft); }
+    .btn-ghost.btn-manual { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 4px 12px rgba(255, 87, 34, 0.18); }
+    .btn-ghost.btn-manual:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; box-shadow: 0 5px 16px rgba(255, 87, 34, 0.24); }
 
     .tabs { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; overflow-x: auto; padding: 10px 16px; border-bottom: 1px solid var(--border); scrollbar-width: none; -webkit-overflow-scrolling: touch; }
     .tabs::-webkit-scrollbar { display: none; }
@@ -377,6 +651,19 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
     .btn-cancel { padding: 9px 15px; background: transparent; border: 1px solid var(--border2); border-radius: 7px; color: var(--muted); font-family: var(--font); font-size: 12px; font-weight: 600; cursor: pointer; transition: color 0.15s, background 0.15s; }
     .btn-cancel:hover { color: var(--text); background: var(--panel); }
 
+    .form-field { margin-bottom: 11px; }
+    .form-field label { display: block; font-size: 9.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--sub); margin-bottom: 5px; }
+    .form-input, .form-select { width: 100%; height: 38px; padding: 0 11px; background: var(--panel); border: 1px solid var(--border); border-radius: 7px; color: var(--text); font-family: var(--font); font-size: 12.5px; outline: none; transition: border-color 0.15s, box-shadow 0.15s; }
+    .form-input::placeholder { color: var(--sub); }
+    .form-input:focus, .form-select:focus { border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .form-select { appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 30px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748B' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 11px center; }
+    html[data-theme="dark"] .form-select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23949BA4' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+    .form-input:focus-visible, .form-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .form-hint { font-size: 10px; line-height: 1.45; color: var(--sub); margin-top: 4px; }
+    .form-error { background: var(--red-soft); border: 1px solid var(--red); color: var(--red); font-size: 11.5px; line-height: 1.45; padding: 8px 11px; border-radius: 7px; margin-bottom: 13px; font-weight: 600; }
+    .manual-summary { margin-top: 12px; }
+    .manual-summary .summary-row strong.is-date { color: var(--accent); }
+
     .proof-frame { display: flex; align-items: center; justify-content: center; min-height: 200px; max-height: 58vh; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 10px; }
     .proof-frame img { display: block; max-width: 100%; max-height: 54vh; border-radius: 6px; }
     .proof-fallback { display: none; align-items: center; gap: 12px; padding: 26px 18px; text-align: left; }
@@ -410,9 +697,6 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
 
     .td-name, .td-email { overflow-wrap: anywhere; }
 
-    @media (max-width: 1100px) {
-      .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    }
     @media (max-width: 1024px) {
       .topbar { z-index: 210; }
       .sidebar { top: calc(var(--top-h) + env(safe-area-inset-top)); width: min(272px, 86vw); z-index: 200; padding-bottom: env(safe-area-inset-bottom); box-shadow: 16px 0 40px rgba(15, 23, 42, 0.18); }
@@ -455,12 +739,6 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
       .banner-title { font-size: 21px; }
       .page-header-inner { gap: 12px; }
     }
-    @media (max-width: 700px) {
-      .page-header-inner { flex-wrap: wrap; }
-      .banner-right { width: 100%; }
-      .revenue-chip { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 11px; text-align: left; }
-      .banner-rev-lbl { margin-top: 0; }
-    }
     @media (max-width: 640px) {
       .toolbar { padding: 10px 13px; }
       .search-field { flex: 1 1 100%; max-width: none; }
@@ -479,7 +757,6 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
       .scard-icon { width: 36px; height: 36px; border-radius: 8px; }
       .scard-icon svg { width: 17px; height: 17px; }
       .scard-val { font-size: 21px; }
-      .scard-val.money { font-size: 20px; }
       .scard-lbl { font-size: 11px; }
       .scard-note { font-size: 9.5px; }
       .section-head { padding: 10px 13px; }
@@ -559,17 +836,27 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
     <a href="admin.php" class="side-link"><span class="side-ico" aria-hidden="true">⊞</span> Dashboard</a>
 
     <div class="side-group-label">Membership &amp; Sales</div>
+    <?php if ($can_members): ?>
     <a href="all_members.php" class="side-link"><span class="side-ico" aria-hidden="true">👥</span> Members</a>
+    <?php endif; ?>
     <a href="payments.php" class="side-link active"><span class="side-ico" aria-hidden="true">💳</span> Payments</a>
 
+    <?php if ($can_checkins): ?>
     <div class="side-group-label">Access &amp; Hardware</div>
     <a href="admin_access_codes.php" class="side-link"><span class="side-ico" aria-hidden="true">🔑</span> Access Codes</a>
     <a href="admin_enroll_rfid.php" class="side-link"><span class="side-ico" aria-hidden="true">🏷️</span> Enroll RFID</a>
     <a href="admin_checkin.php" class="side-link"><span class="side-ico" aria-hidden="true">🚪</span> Check-In Kiosk</a>
+    <?php endif; ?>
 
+    <?php if ($can_reports || $can_settings): ?>
     <div class="side-group-label">System</div>
+    <?php if ($can_reports): ?>
     <a href="analytics.php" class="side-link"><span class="side-ico" aria-hidden="true">📊</span> Analytics</a>
+    <?php endif; ?>
+    <?php if ($can_settings): ?>
     <a href="settings.php" class="side-link"><span class="side-ico" aria-hidden="true">⚙️</span> Settings</a>
+    <?php endif; ?>
+    <?php endif; ?>
   </nav>
   <div class="side-bottom">
     <div class="side-chip">
@@ -605,13 +892,7 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
     <div class="page-header-copy">
       <div class="banner-eyebrow">Admin &mdash; Finance</div>
       <h1 class="banner-title">Payments</h1>
-      <div class="banner-sub">Review references, verify payments, and keep revenue moving</div>
-    </div>
-    <div class="banner-right">
-      <div class="revenue-chip">
-        <div class="banner-rev-val">&#8369;<?= number_format($revenue_month, 0) ?></div>
-        <div class="banner-rev-lbl">Revenue this month</div>
-      </div>
+      <div class="banner-sub">Review references, verify payments, and keep the queue moving</div>
     </div>
   </div>
 </div>
@@ -624,6 +905,15 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
       <span><strong>Payment verified</strong> &mdash; membership activated.</span>
     </div>
   <?php endif; ?>
+  <?php if (isset($_GET['recorded'])): ?>
+    <div class="alert-green">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><path d="m9 11 3 3L22 4"></path></svg>
+      <span><strong>Walk-in payment recorded</strong> &mdash; the member's expiry date was extended.</span>
+    </div>
+  <?php endif; ?>
+  <?php if ($payments_flash && ($payments_flash['type'] ?? '') === 'error'): ?>
+    <div class="alert-red"><?= htmlspecialchars((string)($payments_flash['text'] ?? '')) ?></div>
+  <?php endif; ?>
 
   <div class="notice">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><path d="M14 2v6h6"></path><path d="M16 13H8"></path><path d="M16 17H8"></path><path d="M10 9H8"></path></svg>
@@ -631,28 +921,6 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
   </div>
 
   <div class="stats-grid">
-    <div class="scard">
-      <div class="scard-icon ic-orange">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle><path d="M6 12h.01M18 12h.01"></path></svg>
-      </div>
-      <div class="scard-copy">
-        <div class="scard-val money">&#8369;<?= number_format($revenue_all, 0) ?></div>
-        <div class="scard-lbl">Total Revenue</div>
-        <div class="scard-note">All-time collected</div>
-      </div>
-    </div>
-
-    <div class="scard">
-      <div class="scard-icon ic-blue">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"></path><path d="m7 14 4-4 3 3 5-6"></path></svg>
-      </div>
-      <div class="scard-copy">
-        <div class="scard-val money">&#8369;<?= number_format($revenue_month, 0) ?></div>
-        <div class="scard-lbl">Monthly Income</div>
-        <div class="scard-note"><?= date('F Y') ?></div>
-      </div>
-    </div>
-
     <div class="scard">
       <div class="scard-icon ic-amber">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
@@ -683,6 +951,10 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
         <span class="section-meta" id="visibleMeta"><?= count($rows) ?> shown</span>
       </div>
       <div class="head-actions">
+        <button type="button" class="btn-ghost btn-manual" id="openManualPayment" aria-label="Record a walk-in manual payment" <?= empty($plans) ? 'disabled title="No active membership plans are configured"' : '' ?>>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"></rect><path d="M2 10h20"></path><path d="M12 14h4"></path></svg>
+          Record Walk-In Payment
+        </button>
         <button type="button" class="btn-ghost" id="exportCsv" aria-label="Export visible payments to CSV">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="M7 10l5 5 5-5"></path><path d="M12 15V3"></path></svg>
           Export CSV
@@ -874,6 +1146,87 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
 
 </div>
 
+</div>
+
+<div class="overlay" id="manualPaymentModal" role="dialog" aria-modal="true" aria-labelledby="manualPaymentTitle">
+  <div class="modal modal-sm">
+    <button type="button" class="modal-close" data-close aria-label="Close dialog">&times;</button>
+    <div class="modal-tag">Walk-in payment</div>
+    <h3 class="modal-title" id="manualPaymentTitle">Record Walk-In Payment</h3>
+    <p class="sub">Select the member and a preset plan. The payment is saved as <strong>approved/paid</strong> and the membership expiry is extended immediately.</p>
+
+    <?php if ($payments_flash && ($payments_flash['type'] ?? '') === 'error'): ?>
+      <div class="form-error"><?= htmlspecialchars((string)($payments_flash['text'] ?? '')) ?></div>
+    <?php endif; ?>
+
+    <?php if (empty($plans)): ?>
+      <div class="form-error">No active membership plans are configured. Add prices in Settings first.</div>
+    <?php else: ?>
+    <form method="POST" id="manualPaymentForm">
+      <input type="hidden" name="record_walkin_payment" value="1"/>
+      <input type="hidden" name="csrf" value="<?= htmlspecialchars($_SESSION['csrf']) ?>"/>
+
+      <div class="form-field">
+        <label for="manualMember">Member</label>
+        <select class="form-select" name="user_id" id="manualMember" required>
+          <option value="" selected disabled>Choose a member</option>
+          <?php foreach ($payment_members as $pm): ?>
+            <option value="<?= (int)$pm['id'] ?>"
+                    data-expiry="<?= htmlspecialchars((string)($pm['expires_at'] ?? ''), ENT_QUOTES) ?>">
+              <?= htmlspecialchars($pm['full_name']) ?> (<?= htmlspecialchars($pm['email']) ?>)
+            </option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+
+      <div class="form-field">
+        <label for="manualPlan">Membership preset</label>
+        <select class="form-select" name="plan_key" id="manualPlan" required>
+          <option value="" selected disabled>Choose a plan</option>
+          <?php foreach ($plans as $plan):
+            $plan_value = ((int)$plan['id'] > 0 ? 'id:' . (int)$plan['id'] : 'days:' . (int)$plan['duration_days']);
+            $plan_price = (float)$plan['price'];
+            $plan_days  = (int)$plan['duration_days'];
+          ?>
+            <option value="<?= htmlspecialchars($plan_value, ENT_QUOTES) ?>"
+                    data-price="<?= htmlspecialchars(number_format($plan_price, 2, '.', ''), ENT_QUOTES) ?>"
+                    data-days="<?= $plan_days ?>"
+                    data-label="<?= htmlspecialchars($plan['plan_name'], ENT_QUOTES) ?>">
+              <?= htmlspecialchars($plan['plan_name']) ?> — &#8369;<?= number_format($plan_price, 2) ?> / <?= $plan_days ?> day<?= $plan_days === 1 ? '' : 's' ?>
+            </option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+
+      <div class="form-field">
+        <label for="manualMethod">Payment method</label>
+        <select class="form-select" name="payment_method" id="manualMethod">
+          <option value="Cash" selected>Cash</option>
+          <option value="GCash">GCash</option>
+          <option value="Bank Transfer">Bank Transfer</option>
+          <option value="Maya">Maya</option>
+          <option value="Other">Other</option>
+        </select>
+      </div>
+
+      <div class="summary-box manual-summary">
+        <div class="summary-row"><span>Plan</span><strong id="manualSummaryPlan">—</strong></div>
+        <div class="summary-row"><span>Duration</span><strong id="manualSummaryDuration">—</strong></div>
+        <div class="summary-row"><span>Amount</span><strong class="is-amount" id="manualSummaryAmount">—</strong></div>
+        <div class="summary-row"><span>Current expiry</span><strong id="manualSummaryCurrent">—</strong></div>
+        <div class="summary-row"><span>New expiry</span><strong class="is-date" id="manualSummaryNew">—</strong></div>
+      </div>
+
+      <div class="modal-btns">
+        <button type="submit" class="btn-primary">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+          Record as paid
+        </button>
+        <button type="button" class="btn-cancel" data-close>Cancel</button>
+      </div>
+    </form>
+    <?php endif; ?>
+  </div>
 </div>
 
 <div class="overlay" id="approveModal" role="dialog" aria-modal="true" aria-labelledby="approveTitle">
@@ -1263,6 +1616,88 @@ $r = $conn->query("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE status='
     var open = document.querySelector('.overlay.open');
     if (open) closeOverlay(open);
   });
+})();
+
+// Manual walk-in payment presets.
+(function () {
+  var modal = document.getElementById('manualPaymentModal');
+  var openBtn = document.getElementById('openManualPayment');
+  var memberSel = document.getElementById('manualMember');
+  var planSel = document.getElementById('manualPlan');
+  if (!modal || !openBtn || !memberSel || !planSel) return;
+
+  var planOut = document.getElementById('manualSummaryPlan');
+  var durationOut = document.getElementById('manualSummaryDuration');
+  var amountOut = document.getElementById('manualSummaryAmount');
+  var currentOut = document.getElementById('manualSummaryCurrent');
+  var newOut = document.getElementById('manualSummaryNew');
+
+  function fmtDate(value) {
+    if (!value) return '—';
+    var d = new Date(String(value).replace(' ', 'T'));
+    if (isNaN(d.getTime())) return value;
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+  function fmtMoney(value) {
+    return '₱' + Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function optionData(sel) {
+    return sel.options[sel.selectedIndex] || null;
+  }
+
+  function updateSummary() {
+    var memberOpt = optionData(memberSel);
+    var planOpt = optionData(planSel);
+    var hasMember = memberOpt && memberOpt.value;
+    var hasPlan = planOpt && planOpt.value;
+
+    if (!hasPlan) {
+      if (planOut) planOut.textContent = 'Select a plan';
+      if (durationOut) durationOut.textContent = '—';
+      if (amountOut) amountOut.textContent = '—';
+      if (currentOut) currentOut.textContent = hasMember ? fmtDate(memberOpt.dataset.expiry) : '—';
+      if (newOut) newOut.textContent = '—';
+      return;
+    }
+
+    var days = parseInt(planOpt.dataset.days || '0', 10) || 0;
+    var price = parseFloat(planOpt.dataset.price || '0') || 0;
+    if (planOut) planOut.textContent = planOpt.dataset.label || planOpt.textContent.trim();
+    if (durationOut) durationOut.textContent = days + ' day' + (days === 1 ? '' : 's');
+    if (amountOut) amountOut.textContent = fmtMoney(price);
+
+    if (!hasMember) {
+      if (currentOut) currentOut.textContent = 'Select a member';
+      if (newOut) newOut.textContent = 'Select a member';
+      return;
+    }
+
+    var current = memberOpt.dataset.expiry || '';
+    if (currentOut) currentOut.textContent = current ? fmtDate(current) : 'No active plan';
+
+    var base = new Date();
+    base.setHours(0, 0, 0, 0);
+    if (current) {
+      var existing = new Date(String(current).replace(' ', 'T'));
+      if (!isNaN(existing.getTime()) && existing > base) base = existing;
+    }
+    base.setDate(base.getDate() + days);
+    if (newOut) newOut.textContent = fmtDate(base);
+  }
+
+  openBtn.addEventListener('click', function () {
+    openOverlay(modal);
+    updateSummary();
+  });
+  memberSel.addEventListener('change', updateSummary);
+  planSel.addEventListener('change', updateSummary);
+  updateSummary();
+
+  var manualOpen = <?= $manual_open ? 'true' : 'false' ?>;
+  if (manualOpen) {
+    openOverlay(modal);
+    updateSummary();
+  }
 })();
 
 (function () {

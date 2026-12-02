@@ -11,34 +11,81 @@ $can_settings = staff_can_access('settings');
 $message = '';
 $messageType = 'info';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $user_id = $_POST['user_id'] ?? null;
-    $card_id = trim($_POST['rfid_card_id'] ?? '');
+    $action = $_POST['action'] ?? 'link';
 
-    if (empty($user_id) || empty($card_id)) {
-        $message = "Select a member and scan a card first.";
-        $messageType = 'error';
-    } else {
-        $check = $conn->prepare("SELECT id, full_name FROM users WHERE rfid_card_id = ? AND id != ?");
-        $check->bind_param("si", $card_id, $user_id);
-        $check->execute();
-        $existing = $check->get_result()->fetch_assoc();
-        $check->close();
+    if ($action === 'unbind') {
+        $user_id = $_POST['user_id'] ?? null;
+        $card_id = trim($_POST['rfid_card_id'] ?? '');
+        $member_name = $_POST['member_name'] ?? '';
 
-        if ($existing) {
-            $message = "This card is already linked to " . htmlspecialchars($existing['full_name']) . ".";
+        if (empty($user_id) || empty($card_id)) {
+            $message = "Invalid unbind request.";
             $messageType = 'error';
         } else {
-            $stmt = $conn->prepare("UPDATE users SET rfid_card_id = ? WHERE id = ?");
-            $stmt->bind_param("si", $card_id, $user_id);
+            $stmt = $conn->prepare("UPDATE users SET rfid_card_id = NULL WHERE id = ? AND rfid_card_id = ?");
+            $stmt->bind_param("is", $user_id, $card_id);
             $stmt->execute();
+            $unbound = $stmt->affected_rows;
             $stmt->close();
-            $message = "Card linked successfully.";
-            $messageType = 'success';
+
+            if ($unbound > 0) {
+                $message = "Card unlinked from " . htmlspecialchars($member_name) . ".";
+                $messageType = 'success';
+            } else {
+                $message = "Unable to unbind card — it may already be unlinked.";
+                $messageType = 'error';
+            }
+        }
+    } else {
+        $user_id = $_POST['user_id'] ?? null;
+        $card_id = trim($_POST['rfid_card_id'] ?? '');
+
+        if (empty($user_id) || empty($card_id)) {
+            $message = "Select a member and scan a card first.";
+            $messageType = 'error';
+        } else {
+            $check = $conn->prepare("SELECT id, full_name FROM users WHERE rfid_card_id = ? AND id != ?");
+            $check->bind_param("si", $card_id, $user_id);
+            $check->execute();
+            $existing = $check->get_result()->fetch_assoc();
+            $check->close();
+
+            if ($existing) {
+                $message = "This card is already linked to " . htmlspecialchars($existing['full_name']) . ".";
+                $messageType = 'error';
+            } else {
+                $stmt = $conn->prepare("UPDATE users SET rfid_card_id = ? WHERE id = ?");
+                $stmt->bind_param("si", $card_id, $user_id);
+                $stmt->execute();
+                $stmt->close();
+                $message = "Card linked successfully.";
+                $messageType = 'success';
+            }
         }
     }
 }
 
-$members = $conn->query("SELECT id, full_name, email, rfid_card_id FROM users WHERE role = 'member' ORDER BY full_name");
+$perPage = 10;
+$page = filter_input(INPUT_GET, 'page', FILTER_VALIDATE_INT);
+if (!$page || $page < 1) {
+    $page = 1;
+}
+
+$countStmt = $conn->prepare("SELECT COUNT(*) AS total FROM users WHERE role = 'member'");
+$countStmt->execute();
+$totalMembers = (int)$countStmt->get_result()->fetch_assoc()['total'];
+$countStmt->close();
+
+$totalPages = max(1, (int)ceil($totalMembers / $perPage));
+$page = min($page, $totalPages);
+$offset = ($page - 1) * $perPage;
+
+$stmt = $conn->prepare("SELECT id, full_name, email, rfid_card_id FROM users WHERE role = 'member' ORDER BY full_name LIMIT ? OFFSET ?");
+$stmt->bind_param("ii", $perPage, $offset);
+$stmt->execute();
+$enrolled = $stmt->get_result();
+
+$allMembers = $conn->query("SELECT id, full_name, email FROM users WHERE role = 'member' ORDER BY full_name");
 ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
@@ -209,7 +256,9 @@ $members = $conn->query("SELECT id, full_name, email, rfid_card_id FROM users WH
     .alert.success { background: var(--green-soft); border-color: rgba(22, 163, 74, 0.22); color: var(--green); }
     .alert.error { background: var(--red-soft); border-color: rgba(220, 38, 38, 0.22); color: var(--red); }
 
-    .section { background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-bottom: 18px; min-width: 0; box-shadow: var(--shadow-sm); }
+    .section { background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-bottom: 18px; min-width: 0; box-shadow: var(--shadow-sm); transition: box-shadow 0.18s ease, border-color 0.18s ease; }
+    .section--picker { overflow: visible; }
+    .section--picker .section-head { border-radius: 10px 10px 0 0; }
     .section-head { padding: 12px 18px; border-bottom: 1px solid var(--border); background: var(--panel); }
     .section-title { font-size: 12.5px; font-weight: 700; color: var(--text); }
     .section-body { padding: 20px; min-width: 0; }
@@ -265,7 +314,7 @@ $members = $conn->query("SELECT id, full_name, email, rfid_card_id FROM users WH
     .table-wrap::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 999px; }
     table { width: 100%; min-width: 520px; border-collapse: collapse; }
     thead th { padding: 10px 18px; text-align: left; font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--sub); border-bottom: 1px solid var(--border); background: var(--panel); white-space: nowrap; }
-    tbody td { padding: 13px 18px; font-size: 12.5px; border-bottom: 1px solid var(--border); color: var(--muted); vertical-align: middle; white-space: nowrap; }
+    tbody td { padding: 13px 18px; font-size: 12.5px; border-bottom: 1px solid var(--border); color: var(--muted); vertical-align: middle; white-space: nowrap; transition: background-color 0.12s ease; }
     tbody tr:last-child td { border-bottom: none; }
     tbody tr:hover td { background: var(--panel); }
     .td-name { font-weight: 600; color: var(--text); }
@@ -275,6 +324,93 @@ $members = $conn->query("SELECT id, full_name, email, rfid_card_id FROM users WH
     .pill::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
     .pill.linked { background: var(--green-soft); color: var(--green); }
     .pill.unlinked { background: var(--neutral-soft); color: var(--sub); }
+
+    .member-picker { position: relative; }
+    .combobox-field { position: relative; display: flex; align-items: center; }
+    .combobox-field input[type="text"] { width: 100%; padding-left: 38px; padding-right: 38px; }
+    .combobox-icon {
+      position: absolute; left: 13px; top: 50%; transform: translateY(-50%);
+      color: var(--sub); pointer-events: none; transition: color 0.15s;
+    }
+    .combobox-field input:focus ~ .combobox-icon,
+    .member-picker.is-open .combobox-icon { color: var(--accent); }
+    .combobox-clear {
+      position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+      width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center;
+      border: 0; border-radius: 50%; background: transparent; color: var(--sub);
+      font-size: 18px; line-height: 1; cursor: pointer;
+      transition: background 0.12s, color 0.12s;
+    }
+    .combobox-clear:hover { background: var(--neutral-soft); color: var(--text); }
+    .combobox-clear:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .combobox-clear[hidden] { display: none; }
+
+    .combobox-list {
+      position: absolute; left: 0; right: 0; top: calc(100% + 6px);
+      z-index: 150; max-height: 264px; overflow-y: auto; overscroll-behavior: contain;
+      margin: 0; padding: 6px; list-style: none;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; box-shadow: var(--shadow-md);
+      scrollbar-width: thin; scrollbar-color: var(--border2) transparent;
+    }
+    .combobox-list[hidden] { display: none; }
+    .combobox-list::-webkit-scrollbar { width: 8px; }
+    .combobox-list::-webkit-scrollbar-track { background: transparent; }
+    .combobox-list::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 999px; }
+
+    .combobox-option {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 10px; border-radius: 8px; cursor: pointer;
+      transition: background 0.12s, box-shadow 0.12s;
+    }
+    .combobox-option[hidden] { display: none; }
+    .combobox-option:hover { background: var(--panel); }
+    .combobox-option.active { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-border); }
+    .combobox-avatar {
+      width: 30px; height: 30px; border-radius: 50%;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: var(--neutral-soft); color: var(--sub);
+      font-size: 11.5px; font-weight: 800; flex-shrink: 0; text-transform: uppercase;
+      transition: background 0.12s, color 0.12s;
+    }
+    .combobox-option:hover .combobox-avatar,
+    .combobox-option.active .combobox-avatar { background: var(--accent); color: #fff; }
+    .combobox-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+    .combobox-name { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .combobox-email { font-size: 11.5px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .combobox-empty { padding: 14px 12px; text-align: center; font-size: 12px; font-weight: 500; color: var(--sub); }
+    .combobox-empty[hidden] { display: none; }
+
+    .cell-actions { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+
+    .btn-unbind {
+      width: auto; margin: 0; min-height: auto; padding: 4px 11px;
+      font-size: 11.5px; font-weight: 700;
+      background: var(--red-soft); border: 1px solid var(--red); color: var(--red);
+      border-radius: 7px; cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.1s;
+    }
+    .btn-unbind:hover { background: var(--red); border-color: var(--red); color: #fff; }
+    .btn-unbind:active { transform: translateY(1px); }
+    .btn-unbind:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+
+    .pagination {
+      display: flex; align-items: center; gap: 6px; justify-content: flex-end;
+      flex-wrap: wrap; padding: 12px 18px;
+      border-top: 1px solid var(--border); background: var(--panel);
+    }
+    .pagination-count { margin-right: auto; font-size: 12px; color: var(--sub); font-weight: 600; white-space: nowrap; }
+    .pagination-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 30px; height: 30px; padding: 0 10px; border-radius: 7px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      font-size: 12.5px; font-weight: 600; text-decoration: none;
+      transition: background 0.12s, border-color 0.12s, color 0.12s;
+    }
+    .pagination-btn:hover:not(.disabled) { border-color: var(--accent-border); color: var(--accent); background: var(--accent-soft); }
+    .pagination-btn.current { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 5px 14px rgba(255, 87, 34, 0.25); }
+    .pagination-btn.disabled { opacity: 0.45; cursor: not-allowed; pointer-events: none; }
+    .pagination-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
     .nav-toggle:focus-visible,
     .theme-switch:focus-visible,
@@ -318,6 +454,8 @@ $members = $conn->query("SELECT id, full_name, email, rfid_card_id FROM users WH
       label { font-size: 9.5px; margin-top: 15px; }
       select, input[type="text"] { font-size: 16px; min-height: 46px; }
       .btn-primary { margin-top: 18px; min-height: 48px; font-size: 14px; }
+      .combobox-list { max-height: 240px; }
+      .pagination { padding: 10px 16px; }
     }
 
     @media (max-width: 600px) {
@@ -348,8 +486,12 @@ $members = $conn->query("SELECT id, full_name, email, rfid_card_id FROM users WH
       .theme-knob { width: 12px; height: 12px; }
       html[data-theme="dark"] .theme-knob { transform: translateX(14px); }
       .section { border-radius: 9px; }
+      .section--picker .section-head { border-radius: 9px 9px 0 0; }
       .section-head { padding: 10px 14px; }
       .section-body { padding: 14px; }
+      .combobox-list { max-height: 220px; }
+      .pagination { padding: 10px 14px; gap: 4px; }
+      .pagination-btn { min-width: 28px; height: 28px; padding: 0 8px; }
       tbody tr { padding: 12px 14px; gap: 3px 10px; }
       tbody td:nth-child(1) { font-size: 12.5px; }
       tbody td:nth-child(2) { font-size: 11.5px; }
@@ -440,17 +582,36 @@ $members = $conn->query("SELECT id, full_name, email, rfid_card_id FROM users WH
     <div class="alert <?= $messageType === 'success' ? 'success' : 'error' ?>"><?= htmlspecialchars($message) ?></div>
   <?php endif; ?>
 
-  <div class="section">
+  <div class="section section--picker">
     <div class="section-head"><span class="section-title">Link a Card</span></div>
     <div class="section-body">
       <form method="POST">
-        <label>Member</label>
-        <select name="user_id" required>
-          <option value="" disabled selected>Choose a member</option>
-          <?php foreach ($members as $m): ?>
-            <option value="<?= $m['id'] ?>"><?= htmlspecialchars($m['full_name']) ?> (<?= htmlspecialchars($m['email']) ?>)</option>
-          <?php endforeach; $members->data_seek(0); ?>
-        </select>
+        <label for="memberSearch">Member</label>
+        <div class="member-picker" id="memberPicker">
+          <div class="combobox-field">
+            <input type="text" name="member_search" id="memberSearch" role="combobox"
+                   placeholder="Search name or email…" required autocomplete="off" spellcheck="false"
+                   aria-expanded="false" aria-controls="memberOptions" aria-autocomplete="list" aria-haspopup="listbox">
+            <svg class="combobox-icon" aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m21 21-4.35-4.35"></path></svg>
+            <button type="button" class="combobox-clear" id="memberClear" aria-label="Clear member selection" hidden>&times;</button>
+          </div>
+          <ul class="combobox-list" id="memberOptions" role="listbox" aria-label="Members" hidden>
+            <?php while ($m = $allMembers->fetch_assoc()): ?>
+              <li class="combobox-option" role="option" id="member-opt-<?= (int)$m['id'] ?>" aria-selected="false"
+                  data-id="<?= (int)$m['id'] ?>"
+                  data-value="<?= htmlspecialchars($m['full_name'] . ' (' . $m['email'] . ')') ?>">
+                <span class="combobox-avatar" aria-hidden="true"><?= htmlspecialchars(strtoupper(substr($m['full_name'], 0, 1))) ?></span>
+                <span class="combobox-text">
+                  <span class="combobox-name"><?= htmlspecialchars($m['full_name']) ?></span>
+                  <span class="combobox-email"><?= htmlspecialchars($m['email']) ?></span>
+                </span>
+              </li>
+            <?php endwhile; $allMembers->data_seek(0); ?>
+            <li class="combobox-empty" id="memberEmpty" role="presentation" hidden>No members match your search.</li>
+          </ul>
+          <input type="hidden" name="user_id" id="memberId">
+        </div>
+        <p class="hint">Start typing a member's name or email, then pick from the list.</p>
 
         <label>Scan Card Now</label>
         <input type="text" name="rfid_card_id" id="cardInput" autocomplete="off" autofocus placeholder="Waiting for scan...">
@@ -467,25 +628,51 @@ $members = $conn->query("SELECT id, full_name, email, rfid_card_id FROM users WH
     <table>
       <thead><tr><th>Name</th><th>Email</th><th>Card Status</th></tr></thead>
       <tbody>
-        <?php while ($m = $members->fetch_assoc()): ?>
+        <?php while ($m = $enrolled->fetch_assoc()): ?>
           <tr>
             <td class="td-name"><span class="cell-ellip"><?= htmlspecialchars($m['full_name']) ?></span></td>
             <td class="td-email"><span class="cell-ellip"><?= htmlspecialchars($m['email']) ?></span></td>
             <td>
-              <?php if ($m['rfid_card_id']): ?>
-                <span class="pill linked"><?= htmlspecialchars($m['rfid_card_id']) ?></span>
-              <?php else: ?>
-                <span class="pill unlinked">Not linked</span>
-              <?php endif; ?>
+              <div class="cell-actions">
+                <?php if ($m['rfid_card_id']): ?>
+                  <span class="pill linked"><?= htmlspecialchars($m['rfid_card_id']) ?></span>
+                  <form method="POST" class="unbind-form" onsubmit="return confirmUnbind(this)">
+                    <input type="hidden" name="action" value="unbind">
+                    <input type="hidden" name="user_id" value="<?= (int)$m['id'] ?>">
+                    <input type="hidden" name="rfid_card_id" value="<?= htmlspecialchars($m['rfid_card_id']) ?>">
+                    <input type="hidden" name="member_name" value="<?= htmlspecialchars($m['full_name']) ?>">
+                    <button type="submit" class="btn-unbind" title="Unbind card from <?= htmlspecialchars($m['full_name']) ?>">Unbind</button>
+                  </form>
+                <?php else: ?>
+                  <span class="pill unlinked">Not linked</span>
+                <?php endif; ?>
+              </div>
             </td>
           </tr>
         <?php endwhile; ?>
       </tbody>
     </table>
     </div>
+    <?php if ($totalPages > 1): ?>
+      <nav class="pagination" aria-label="Enrolled members pagination">
+        <span class="pagination-count">Page <?= htmlspecialchars((string)$page) ?> of <?= htmlspecialchars((string)$totalPages) ?></span>
+        <?php $base = array_merge($_GET ?? [], ['page' => 1]); ?>
+        <a href="<?= 'admin_enroll_rfid.php?' . http_build_query($base) ?>" class="pagination-btn <?= $page === 1 ? 'disabled' : '' ?>" aria-label="First page" aria-disabled="<?= $page === 1 ? 'true' : 'false' ?>">First</a>
+        <a href="<?= 'admin_enroll_rfid.php?' . http_build_query(array_merge($_GET ?? [], ['page' => $page - 1])) ?>" class="pagination-btn <?= $page === 1 ? 'disabled' : '' ?>" aria-label="Previous page" aria-disabled="<?= $page === 1 ? 'true' : 'false' ?>">Previous</a>
+        <?php
+        $start = max(1, $page - 2);
+        $end = min($totalPages, $page + 2);
+        for ($p = $start; $p <= $end; $p++):
+        ?>
+          <a href="<?= 'admin_enroll_rfid.php?' . http_build_query(array_merge($_GET ?? [], ['page' => $p])) ?>" class="pagination-btn <?= $p === $page ? 'current' : '' ?>"><?= (int)$p ?></a>
+        <?php endfor; ?>
+        <a href="<?= 'admin_enroll_rfid.php?' . http_build_query(array_merge($_GET ?? [], ['page' => $page + 1])) ?>" class="pagination-btn <?= $page === $totalPages ? 'disabled' : '' ?>" aria-label="Next page" aria-disabled="<?= $page === $totalPages ? 'true' : 'false' ?>">Next</a>
+        <a href="<?= 'admin_enroll_rfid.php?' . http_build_query(array_merge($_GET ?? [], ['page' => $totalPages])) ?>" class="pagination-btn <?= $page === $totalPages ? 'disabled' : '' ?>" aria-label="Last page" aria-disabled="<?= $page === $totalPages ? 'true' : 'false' ?>">Last</a>
+      </nav>
+    <?php endif; ?>
   </div>
 </div>
-
+</div>
 </div><!-- /.main -->
 <script>
   (function () {
@@ -493,10 +680,187 @@ $members = $conn->query("SELECT id, full_name, email, rfid_card_id FROM users WH
     if (!input) return;
     input.focus();
     document.addEventListener('click', function (e) {
-      if (e.target.closest('select, button, a, input, label, .sidebar, .topbar, .backdrop')) return;
+      if (e.target.closest('select, button, a, input, label, .sidebar, .topbar, .backdrop, .member-picker')) return;
       input.focus();
     });
   })();
+
+  (function () {
+    var picker = document.getElementById('memberPicker');
+    if (!picker) return;
+    var search = document.getElementById('memberSearch');
+    var hidden = document.getElementById('memberId');
+    var list = document.getElementById('memberOptions');
+    var clearBtn = document.getElementById('memberClear');
+    var empty = document.getElementById('memberEmpty');
+    var cardInput = document.getElementById('cardInput');
+    var form = search ? search.closest('form') : null;
+    if (!search || !hidden || !list) return;
+
+    var members = [];
+    Array.prototype.forEach.call(list.querySelectorAll('.combobox-option'), function (el) {
+      var nameEl = el.querySelector('.combobox-name');
+      var emailEl = el.querySelector('.combobox-email');
+      var item = {
+        el: el,
+        id: el.getAttribute('data-id'),
+        value: el.getAttribute('data-value') || '',
+        name: nameEl ? nameEl.textContent : '',
+        email: emailEl ? emailEl.textContent : ''
+      };
+      el.setAttribute('aria-selected', 'false');
+      el.addEventListener('click', function () { choose(item); });
+      members.push(item);
+    });
+
+    var visible = members.slice();
+    var activeIndex = -1;
+
+    function syncClear() {
+      if (clearBtn) clearBtn.hidden = !search.value;
+    }
+
+    function setActive(index) {
+      if (activeIndex > -1 && visible[activeIndex]) {
+        visible[activeIndex].el.classList.remove('active');
+        visible[activeIndex].el.setAttribute('aria-selected', 'false');
+      }
+      activeIndex = index;
+      if (activeIndex > -1 && visible[activeIndex]) {
+        var el = visible[activeIndex].el;
+        el.classList.add('active');
+        el.setAttribute('aria-selected', 'true');
+        search.setAttribute('aria-activedescendant', el.id);
+        if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+      } else {
+        search.removeAttribute('aria-activedescendant');
+      }
+    }
+
+    function filter() {
+      var q = search.value.trim().toLowerCase();
+      var exactId = '';
+      visible = [];
+      members.forEach(function (item) {
+        var match = !q ||
+          item.name.toLowerCase().indexOf(q) > -1 ||
+          item.email.toLowerCase().indexOf(q) > -1 ||
+          item.value.toLowerCase().indexOf(q) > -1;
+        item.el.hidden = !match;
+        if (match) {
+          visible.push(item);
+          if (item.value === search.value.trim()) exactId = item.id;
+        }
+      });
+      hidden.value = exactId;
+      if (empty) empty.hidden = visible.length > 0;
+      setActive(visible.length ? 0 : -1);
+    }
+
+    function open() {
+      if (!list.hidden) return;
+      list.hidden = false;
+      picker.classList.add('is-open');
+      search.setAttribute('aria-expanded', 'true');
+      filter();
+    }
+
+    function close() {
+      if (list.hidden) return;
+      list.hidden = true;
+      picker.classList.remove('is-open');
+      search.setAttribute('aria-expanded', 'false');
+      search.removeAttribute('aria-activedescendant');
+      if (activeIndex > -1 && visible[activeIndex]) {
+        visible[activeIndex].el.classList.remove('active');
+        visible[activeIndex].el.setAttribute('aria-selected', 'false');
+      }
+      activeIndex = -1;
+    }
+
+    function choose(item) {
+      hidden.value = item.id;
+      search.value = item.value;
+      search.setCustomValidity('');
+      syncClear();
+      close();
+      if (cardInput) cardInput.focus();
+    }
+
+    search.addEventListener('focus', open);
+    search.addEventListener('click', open);
+    search.addEventListener('input', function () {
+      hidden.value = '';
+      search.setCustomValidity('');
+      syncClear();
+      if (list.hidden) open();
+      else filter();
+    });
+
+    search.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (list.hidden) { open(); return; }
+        if (visible.length) setActive(activeIndex < visible.length - 1 ? activeIndex + 1 : 0);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (list.hidden) { open(); return; }
+        if (visible.length) setActive(activeIndex > 0 ? activeIndex - 1 : visible.length - 1);
+      } else if (e.key === 'Enter') {
+        if (!list.hidden) {
+          e.preventDefault();
+          if (activeIndex > -1 && visible[activeIndex]) choose(visible[activeIndex]);
+          else if (visible.length) choose(visible[0]);
+        }
+      } else if (e.key === 'Escape') {
+        if (!list.hidden) {
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+        }
+      } else if (e.key === 'Tab') {
+        close();
+      }
+    });
+
+    if (clearBtn) {
+      clearBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        search.value = '';
+        hidden.value = '';
+        search.setCustomValidity('');
+        syncClear();
+        if (list.hidden) open();
+        else filter();
+        search.focus();
+      });
+    }
+
+    document.addEventListener('click', function (e) {
+      if (!picker.contains(e.target)) close();
+    });
+
+    if (form) {
+      form.addEventListener('submit', function (e) {
+        if (!hidden.value) {
+          e.preventDefault();
+          search.setCustomValidity('Please choose a member from the list.');
+          search.reportValidity();
+          if (list.hidden) open();
+          else filter();
+          search.focus();
+        }
+      });
+    }
+
+    syncClear();
+  })();
+
+  function confirmUnbind(form) {
+    var btn = form.querySelector('button[type="submit"]');
+    var name = btn && btn.getAttribute('title') ? btn.getAttribute('title') : 'this member';
+    return confirm('Unbind the RFID card from ' + name + '?\nThis cannot be undone — the member will need to re-scan their card.');
+  }
 
   (function () {
     var root = document.documentElement;
