@@ -9,19 +9,85 @@ $can_checkins = staff_can_access('checkins');
 $can_settings = staff_can_access('settings');
 
 // ---- Prepared-query helpers ------------------------------------------------
+function analytics_bind($stmt, $types, $params) {
+    if ($types === '' || !$params) {
+        return true;
+    }
+    $params = array_values($params);
+    if (strlen($types) !== count($params)) {
+        return false;
+    }
+    $refs = [];
+    foreach ($params as $i => $value) {
+        $refs[$i] = &$params[$i];
+    }
+    return $stmt->bind_param($types, ...$refs);
+}
+
+function analytics_fetch_rows($stmt) {
+    if (method_exists($stmt, 'get_result')) {
+        $result = @$stmt->get_result();
+        if ($result instanceof mysqli_result) {
+            return $result->fetch_all(MYSQLI_ASSOC);
+        }
+    }
+    $rows = [];
+    $meta = @$stmt->result_metadata();
+    if (!$meta) {
+        return $rows;
+    }
+    $columns = [];
+    while ($field = $meta->fetch_field()) {
+        $columns[] = $field->name;
+    }
+    $meta->free();
+    if (!$columns) {
+        return $rows;
+    }
+    $values = [];
+    foreach ($columns as $name) {
+        $values[$name] = null;
+    }
+    $refs = [];
+    foreach ($columns as $name) {
+        $refs[] = &$values[$name];
+    }
+    try {
+        $bind = new ReflectionMethod($stmt, 'bind_result');
+        $bind->invokeArgs($stmt, $refs);
+    } catch (Throwable $e) {
+        return $rows;
+    }
+    while ($stmt->fetch()) {
+        $rows[] = $values;
+    }
+    return $rows;
+}
+
 function analytics_rows($conn, $sql, $types = '', $params = []) {
-    $stmt = $conn->prepare($sql);
-    if (!$stmt) {
+    try {
+        $stmt = $conn->prepare($sql);
+        if (!$stmt) {
+            error_log('analytics.php prepare failed: ' . $conn->error);
+            return [];
+        }
+        if (!analytics_bind($stmt, $types, $params)) {
+            error_log('analytics.php bind_param failed: ' . $stmt->error);
+            $stmt->close();
+            return [];
+        }
+        if (!$stmt->execute()) {
+            error_log('analytics.php execute failed: ' . $stmt->error);
+            $stmt->close();
+            return [];
+        }
+        $rows = analytics_fetch_rows($stmt);
+        $stmt->close();
+        return $rows;
+    } catch (Throwable $e) {
+        error_log('analytics.php query failed: ' . $e->getMessage());
         return [];
     }
-    if ($types !== '' && $params) {
-        $stmt->bind_param($types, ...$params);
-    }
-    $stmt->execute();
-    $result = $stmt->get_result();
-    $rows = $result ? $result->fetch_all(MYSQLI_ASSOC) : [];
-    $stmt->close();
-    return $rows;
 }
 
 function analytics_value($conn, $sql, $types = '', $params = [], $default = 0) {
@@ -248,6 +314,54 @@ foreach ($period_config as $period_key => $period) {
 
 $rev_series_json = json_encode($rev_series, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 $rev_monthly = $rev_series['monthly'];
+
+$daily_date_param = isset($_GET['daily_date']) && is_string($_GET['daily_date']) ? trim($_GET['daily_date']) : '';
+$daily_date = $today;
+if ($daily_date_param !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $daily_date_param)) {
+    $parsed_daily = DateTimeImmutable::createFromFormat('!Y-m-d', $daily_date_param);
+    if ($parsed_daily instanceof DateTimeImmutable && $parsed_daily->format('Y-m-d') === $daily_date_param) {
+        $daily_date = $parsed_daily;
+    }
+}
+$daily_start = $daily_date->setTime(0, 0, 0);
+$daily_end = $daily_start->modify('+1 day');
+$daily_payments = analytics_rows(
+    $conn,
+    "SELECT p.id, p.description, p.amount, p.reference_number, p.paid_at,
+            u.full_name, u.email
+     FROM payments p
+     JOIN users u ON u.id = p.user_id
+     WHERE p.status = 'paid' AND p.paid_at >= ? AND p.paid_at < ?
+     ORDER BY p.paid_at ASC",
+    'ss',
+    [$daily_start->format('Y-m-d H:i:s'), $daily_end->format('Y-m-d H:i:s')]
+);
+$daily_total = 0.0;
+foreach ($daily_payments as $daily_payment) {
+    $daily_total += (float)$daily_payment['amount'];
+}
+$daily_count = count($daily_payments);
+$daily_dates = analytics_rows(
+    $conn,
+    "SELECT DATE(paid_at) AS d, COUNT(*) AS tx, SUM(amount) AS total
+     FROM payments
+     WHERE status = 'paid' AND paid_at IS NOT NULL
+     GROUP BY DATE(paid_at)
+     ORDER BY d DESC
+     LIMIT 14"
+);
+$daily_selected_key = $daily_date->format('Y-m-d');
+$daily_date_keys = [];
+foreach ($daily_dates as $daily_date_row) {
+    $daily_date_keys[] = (string)$daily_date_row['d'];
+}
+if ($daily_count > 0 && !in_array($daily_selected_key, $daily_date_keys, true)) {
+    array_unshift($daily_dates, [
+        'd' => $daily_selected_key,
+        'tx' => $daily_count,
+        'total' => $daily_total,
+    ]);
+}
 ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
@@ -517,6 +631,24 @@ $rev_monthly = $rev_series['monthly'];
     html[data-theme="dark"] .date-field input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); opacity: 0.6; }
     .filter-count { margin-left: auto; font-size: 10px; font-weight: 600; color: var(--sub); white-space: nowrap; }
 
+    .daily-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--card); }
+    .daily-toolbar form { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; }
+    .daily-toolbar .filter-count { margin-left: auto; }
+    .daily-quick { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .daily-pill { display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--muted); font-family: var(--font); font-size: 10px; font-weight: 700; line-height: 1.2; cursor: pointer; text-decoration: none; white-space: nowrap; transition: color 0.15s, border-color 0.15s, background 0.15s; }
+    .daily-pill:hover { color: var(--accent); border-color: var(--accent-border); background: var(--accent-soft); }
+    .daily-pill.on { color: #fff; background: var(--accent); border-color: var(--accent); }
+    .daily-pill .n { font-weight: 600; opacity: 0.8; }
+    .daily-summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel); }
+    .daily-summary-main { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
+    .daily-summary-label { font-size: 9px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--sub); }
+    .daily-summary-total { font-size: 20px; font-weight: 800; letter-spacing: -0.5px; line-height: 1.1; color: var(--accent); }
+    .daily-summary-count { font-size: 10.5px; font-weight: 600; color: var(--sub); }
+    .daily-table .td-ref { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+    .daily-table .td-time { font-size: 10.5px; color: var(--sub); white-space: nowrap; }
+    .daily-table .td-plan { font-size: 11px; color: var(--muted); max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .daily-export[disabled] { opacity: 0.5; cursor: not-allowed; }
+
     /* ===== RESPONSIVE ===== */
     @media (max-width: 1100px) {
       .charts-grid { grid-template-columns: 1fr; }
@@ -570,6 +702,14 @@ $rev_monthly = $rev_series['monthly'];
       .chart-legend .legend-hint { display: none; }
       .date-field { flex: 1 1 auto; }
       .date-field input[type="date"] { width: 100%; }
+      .daily-toolbar { padding: 9px 13px; }
+      .daily-toolbar form { width: 100%; }
+      .daily-toolbar .date-field { flex: 1; }
+      .daily-toolbar .filter-count { margin-left: 0; width: 100%; }
+      .daily-quick { width: 100%; }
+      .daily-pill { flex: 1; justify-content: center; }
+      .daily-summary { padding: 9px 13px; }
+      .daily-summary-total { font-size: 18px; }
     }
     @media (max-width: 400px) {
       .topbar { padding-left: 12px; padding-right: 12px; gap: 8px; }
@@ -583,7 +723,7 @@ $rev_monthly = $rev_series['monthly'];
 
     /* ===== PRINT ===== */
     @media print {
-      .sidebar, .backdrop, .topbar, .controls, .filter-bar, .btn-ghost, .btn-reset, .chart-legend { display: none !important; }
+      .sidebar, .backdrop, .topbar, .controls, .filter-bar, .daily-toolbar, .daily-quick, .btn-ghost, .btn-reset, .chart-legend { display: none !important; }
       body { background: #fff !important; color: #000 !important; }
       .main { margin-left: 0 !important; }
       .page-header { border-bottom: 1px solid #ddd; }
@@ -949,6 +1089,81 @@ $rev_monthly = $rev_series['monthly'];
         </div>
       </div>
     </div>
+  </div>
+
+  <div class="section" id="dailyRevenue">
+    <div class="section-head">
+      <div class="head-left">
+        <span class="section-title">Daily Revenue &amp; Payers</span>
+        <span class="section-meta"><?= htmlspecialchars($daily_date->format('M j, Y'), ENT_QUOTES, 'UTF-8') ?></span>
+      </div>
+      <button type="button" class="btn-ghost daily-export" id="exportDailyCsv"<?= $daily_count === 0 ? ' disabled' : '' ?>>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+        Export Daily Report (CSV)
+      </button>
+    </div>
+    <div class="daily-toolbar">
+      <form method="get" action="analytics.php#dailyRevenue" id="dailyReportForm">
+        <span class="filter-label">Report date</span>
+        <label class="date-field"><span>Date</span><input type="date" id="dailyDate" name="daily_date" value="<?= htmlspecialchars($daily_date->format('Y-m-d'), ENT_QUOTES, 'UTF-8') ?>" aria-label="Daily report date"/></label>
+        <button type="submit" class="btn-ghost">View</button>
+      </form>
+      <a class="daily-pill<?= $daily_date->format('Y-m-d') === $today->format('Y-m-d') ? ' on' : '' ?>" href="analytics.php?daily_date=<?= $today->format('Y-m-d') ?>#dailyRevenue">Today</a>
+      <div class="daily-quick" aria-label="Dates with verified payments">
+        <?php foreach ($daily_dates as $daily_row): ?>
+          <?php $daily_key = (string)$daily_row['d']; ?>
+          <a class="daily-pill<?= $daily_key === $daily_selected_key ? ' on' : '' ?>" href="analytics.php?daily_date=<?= htmlspecialchars($daily_key, ENT_QUOTES, 'UTF-8') ?>#dailyRevenue" title="<?= (int)$daily_row['tx'] ?> verified payment<?= (int)$daily_row['tx'] === 1 ? '' : 's' ?>">
+            <?= htmlspecialchars(date('M j', strtotime($daily_key)), ENT_QUOTES, 'UTF-8') ?> <span class="n"><?= (int)$daily_row['tx'] ?></span>
+          </a>
+        <?php endforeach; ?>
+      </div>
+      <span class="filter-count"><?= $daily_count ?> payment<?= $daily_count === 1 ? '' : 's' ?> on <?= htmlspecialchars($daily_date->format('M j, Y'), ENT_QUOTES, 'UTF-8') ?></span>
+    </div>
+    <div class="daily-summary">
+      <div class="daily-summary-main">
+        <span class="daily-summary-label">Verified revenue</span>
+        <strong class="daily-summary-total">₱<?= number_format($daily_total, 2) ?></strong>
+        <span class="daily-summary-count"><?= $daily_count ?> verified payment<?= $daily_count === 1 ? '' : 's' ?></span>
+      </div>
+      <span class="filter-count"><?= htmlspecialchars($daily_date->format('l, F j, Y'), ENT_QUOTES, 'UTF-8') ?></span>
+    </div>
+    <?php if (empty($daily_payments)): ?>
+      <div class="section-empty">No verified payments for <?= htmlspecialchars($daily_date->format('F j, Y'), ENT_QUOTES, 'UTF-8') ?>.</div>
+    <?php else: ?>
+      <div class="section-body table-body">
+        <div class="table-wrap">
+          <table class="data-table daily-table" id="dailyReportTable">
+            <thead><tr><th>Member</th><th>Plan / Description</th><th class="num">Amount</th><th>Reference #</th><th>Verified Time</th></tr></thead>
+            <tbody>
+              <?php foreach ($daily_payments as $daily_payment): ?>
+              <tr class="daily-row"
+                  data-name="<?= htmlspecialchars((string)$daily_payment['full_name'], ENT_QUOTES, 'UTF-8') ?>"
+                  data-email="<?= htmlspecialchars((string)$daily_payment['email'], ENT_QUOTES, 'UTF-8') ?>"
+                  data-plan="<?= htmlspecialchars((string)($daily_payment['description'] ?: 'Payment'), ENT_QUOTES, 'UTF-8') ?>"
+                  data-amount-raw="<?= number_format((float)$daily_payment['amount'], 2, '.', '') ?>"
+                  data-ref="<?= htmlspecialchars((string)($daily_payment['reference_number'] ?: '—'), ENT_QUOTES, 'UTF-8') ?>"
+                  data-time="<?= htmlspecialchars(date('M j, Y g:i A', strtotime((string)$daily_payment['paid_at'])), ENT_QUOTES, 'UTF-8') ?>">
+                <td>
+                  <div class="td-name"><?= htmlspecialchars((string)$daily_payment['full_name']) ?></div>
+                  <div class="td-email"><?= htmlspecialchars((string)$daily_payment['email']) ?></div>
+                </td>
+                <td class="td-plan"><?= htmlspecialchars((string)($daily_payment['description'] ?: 'Payment')) ?></td>
+                <td class="num amount">₱<?= number_format((float)$daily_payment['amount'], 2) ?></td>
+                <td class="td-ref"><?= htmlspecialchars((string)($daily_payment['reference_number'] ?: '—')) ?></td>
+                <td class="td-time"><?= date('g:i A', strtotime((string)$daily_payment['paid_at'])) ?></td>
+              </tr>
+              <?php endforeach; ?>
+              <tr class="total-row">
+                <td>Total verified revenue</td>
+                <td></td>
+                <td class="num amount">₱<?= number_format($daily_total, 2) ?></td>
+                <td colspan="2"><?= $daily_count ?> payment<?= $daily_count === 1 ? '' : 's' ?></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    <?php endif; ?>
   </div>
 
 </div><!-- /.wrapper -->
@@ -1426,6 +1641,61 @@ $rev_monthly = $rev_series['monthly'];
     var a = document.createElement('a');
     a.href = url;
     a.download = 'fitx-analytics-' + date + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  });
+})();
+
+(function () {
+  var btn = document.getElementById('exportDailyCsv');
+  var form = document.getElementById('dailyReportForm');
+  var dateInput = document.getElementById('dailyDate');
+  var table = document.getElementById('dailyReportTable');
+
+  if (dateInput && form) {
+    dateInput.addEventListener('change', function () {
+      if (!dateInput.value) return;
+      window.location.href = 'analytics.php?daily_date=' + encodeURIComponent(dateInput.value) + '#dailyRevenue';
+    });
+  }
+
+  if (!btn || !table) return;
+
+  function cell(value) {
+    return '"' + String(value == null ? '' : value).replace(/"/g, '""') + '"';
+  }
+
+  btn.addEventListener('click', function () {
+    var rows = Array.prototype.slice.call(table.querySelectorAll('tbody tr.daily-row'));
+    if (!rows.length) return;
+    var selected = dateInput && dateInput.value ? dateInput.value : new Date().toISOString().slice(0, 10);
+    var lines = [];
+    lines.push(['FitX Daily Revenue Report', selected].map(cell).join(','));
+    lines.push(['Generated', new Date().toLocaleString()].map(cell).join(','));
+    lines.push('');
+    lines.push(['Member', 'Email', 'Plan / Description', 'Amount', 'Reference #', 'Verified Time'].map(cell).join(','));
+    var totalCents = 0;
+    rows.forEach(function (row) {
+      var amount = parseFloat(row.getAttribute('data-amount-raw') || '0');
+      if (!isNaN(amount)) totalCents += Math.round(amount * 100);
+      lines.push([
+        row.getAttribute('data-name') || '',
+        row.getAttribute('data-email') || '',
+        row.getAttribute('data-plan') || '',
+        (isNaN(amount) ? 0 : amount).toFixed(2),
+        row.getAttribute('data-ref') || '',
+        row.getAttribute('data-time') || ''
+      ].map(cell).join(','));
+    });
+    lines.push('');
+    lines.push(['Total verified revenue', '', '', (totalCents / 100).toFixed(2), '', rows.length + ' payment' + (rows.length === 1 ? '' : 's')].map(cell).join(','));
+    var blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'fitx-daily-revenue-' + selected + '.csv';
     document.body.appendChild(a);
     a.click();
     a.remove();

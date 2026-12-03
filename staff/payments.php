@@ -576,6 +576,20 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
     .btn-reset { display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 12px; background: transparent; border: 1px solid var(--border); border-radius: 7px; color: var(--sub); font-family: var(--font); font-size: 11.5px; font-weight: 600; cursor: pointer; transition: color 0.15s, border-color 0.15s, background 0.15s; }
     .btn-reset:hover { color: var(--text); border-color: var(--border2); background: var(--panel); }
 
+    .date-presets { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .date-preset { height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--card); color: var(--muted); font-family: var(--font); font-size: 10.5px; font-weight: 700; cursor: pointer; white-space: nowrap; transition: color 0.15s, border-color 0.15s, background 0.15s, box-shadow 0.15s; }
+    .date-preset:hover { color: var(--accent); border-color: var(--accent-border); background: var(--accent-soft); }
+    .date-preset.on { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 4px 12px rgba(255, 87, 34, 0.18); }
+
+    .revenue-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 11px 16px; border-bottom: 1px solid var(--border); background: var(--accent-soft); }
+    .revenue-summary-copy { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
+    .revenue-summary-label { font-size: 9px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--sub); }
+    .revenue-summary-total { font-size: 20px; font-weight: 800; letter-spacing: -0.45px; line-height: 1.1; color: var(--accent); white-space: nowrap; }
+    .revenue-summary-count { font-size: 10.5px; font-weight: 600; color: var(--muted); }
+    .revenue-summary-range { display: inline-flex; align-items: center; padding: 4px 9px; border: 1px solid var(--accent-border); border-radius: 999px; background: var(--card); color: var(--accent); font-size: 10px; font-weight: 700; white-space: nowrap; }
+
+    .print-report-head { display: none; }
+
     .section-body { min-width: 0; padding: 0 16px; }
     .table-wrap { overflow-x: auto; padding: 4px 0; -webkit-overflow-scrolling: touch; }
     .payments-table { width: 100%; min-width: 1080px; border-collapse: collapse; }
@@ -747,7 +761,11 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
       .date-range { flex: 1 1 100%; }
       .date-field { flex: 1; }
       .date-field input[type="date"] { width: 100%; }
+      .date-presets { flex: 1 1 100%; }
+      .date-preset { flex: 1; }
       .btn-reset { flex: 1 1 100%; }
+      .revenue-summary { padding: 10px 13px; }
+      .revenue-summary-total { font-size: 18px; }
       .head-actions { width: 100%; }
       .head-actions .btn-ghost { flex: 1; }
     }
@@ -811,6 +829,11 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
       .avatar { background: #fff !important; color: #000 !important; border-color: #999 !important; }
       .pill { background: #fff !important; color: #000 !important; border: 1px solid #999 !important; }
       .btn-proof, .ref, .duration-pill { background: #fff !important; color: #000 !important; border-color: #999 !important; }
+      .revenue-summary, .date-presets { display: none !important; }
+      .print-report-head { display: block !important; margin-bottom: 10px; }
+      .print-report-title { font-size: 16px; font-weight: 800; color: #000; margin-bottom: 4px; }
+      .print-report-meta { font-size: 9.5px; line-height: 1.5; color: #000; }
+      .print-report-total { margin-top: 5px; font-size: 11px; font-weight: 800; color: #000; }
       .overlay { display: none !important; }
       body.printing-receipt .main { display: none !important; }
       body.printing-receipt #receiptModal { display: block !important; position: static !important; inset: auto !important; padding: 0 !important; background: #fff !important; backdrop-filter: none !important; }
@@ -999,7 +1022,28 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
         </label>
       </div>
 
+      <div class="date-presets" role="group" aria-label="Quick date filters">
+        <button type="button" class="date-preset" data-preset="today" aria-pressed="false">Today</button>
+        <button type="button" class="date-preset" data-preset="yesterday" aria-pressed="false">Yesterday</button>
+        <button type="button" class="date-preset on" data-preset="all" aria-pressed="true">All Dates</button>
+      </div>
+
       <button type="button" class="btn-reset" id="clearFilters">Reset</button>
+    </div>
+
+    <div class="print-report-head" id="printReportHead">
+      <div class="print-report-title">FitX Payment Records</div>
+      <div class="print-report-meta" id="printReportMeta"></div>
+      <div class="print-report-total" id="printReportTotal"></div>
+    </div>
+
+    <div class="revenue-summary" id="revenueSummary" hidden>
+      <div class="revenue-summary-copy">
+        <span class="revenue-summary-label">Filtered verified revenue</span>
+        <strong class="revenue-summary-total" id="summaryTotal">&#8369;0.00</strong>
+        <span class="revenue-summary-count" id="summaryCount">0 verified payments</span>
+      </div>
+      <span class="revenue-summary-range" id="summaryRange">All dates</span>
     </div>
 
     <?php if (empty($rows)): ?>
@@ -1386,15 +1430,69 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
   var dateFrom = document.getElementById('dateFrom');
   var dateTo = document.getElementById('dateTo');
   var reset = document.getElementById('clearFilters');
+  var presets = Array.prototype.slice.call(document.querySelectorAll('.date-preset'));
   var visibleMeta = document.getElementById('visibleMeta');
   var footVisible = document.getElementById('footVisibleCount');
   var noResults = document.getElementById('noResultsRow');
+  var revenueSummary = document.getElementById('revenueSummary');
+  var summaryTotal = document.getElementById('summaryTotal');
+  var summaryCount = document.getElementById('summaryCount');
+  var summaryRange = document.getElementById('summaryRange');
+  var printReportMeta = document.getElementById('printReportMeta');
+  var printReportTotal = document.getElementById('printReportTotal');
   var initialStatus = status ? status.value : 'all';
   var activeTab = document.querySelector('.tabs .tab.on');
   var serverStatus = 'all';
   if (activeTab) {
     var tabMatch = (activeTab.getAttribute('href') || '').match(/[?&]status=([^&]+)/);
     if (tabMatch) serverStatus = decodeURIComponent(tabMatch[1]);
+  }
+
+  function pad2(value) {
+    return value < 10 ? '0' + value : String(value);
+  }
+
+  function localIsoDate(date) {
+    return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate());
+  }
+
+  function yesterdayIso() {
+    var d = new Date();
+    d.setDate(d.getDate() - 1);
+    return localIsoDate(d);
+  }
+
+  function formatDate(value) {
+    if (!value) return '';
+    var parts = String(value).split('-');
+    if (parts.length !== 3) return value;
+    var d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    if (isNaN(d.getTime())) return value;
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+
+  function rangeLabel(from, to) {
+    var today = localIsoDate(new Date());
+    var yesterday = yesterdayIso();
+    if (!from && !to) return 'All dates';
+    if (from && to && from === to) {
+      var label = formatDate(from);
+      if (from === today) return 'Today · ' + label;
+      if (from === yesterday) return 'Yesterday · ' + label;
+      return label;
+    }
+    if (from && to) return formatDate(from) + ' – ' + formatDate(to);
+    if (from) return 'From ' + formatDate(from);
+    return 'Through ' + formatDate(to);
+  }
+
+  function money(value) {
+    return '\u20B1' + Number(value || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function rowCents(row) {
+    var raw = parseFloat(row.getAttribute('data-amount-raw') || '0');
+    return isNaN(raw) ? 0 : Math.round(raw * 100);
   }
 
   function matches(row, query, chosenStatus, from, to) {
@@ -1418,48 +1516,142 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
     return true;
   }
 
-  function applyFilters() {
-    if (!search || !status || !dateFrom || !dateTo) return;
-    var query = search.value.trim().toLowerCase();
-    var chosenStatus = status.value;
-    var from = dateFrom.value;
-    var to = dateTo.value;
-    var shown = 0;
-
+  function currentState() {
+    var query = search ? search.value.trim() : '';
+    var chosenStatus = status ? status.value : 'all';
+    var from = dateFrom ? dateFrom.value : '';
+    var to = dateTo ? dateTo.value : '';
+    var visible = [];
+    var verifiedCents = 0;
+    var verifiedCount = 0;
     rows.forEach(function (row) {
-      var ok = matches(row, query, chosenStatus, from, to);
-      row.hidden = !ok;
-      if (ok) shown++;
+      if (!matches(row, query.toLowerCase(), chosenStatus, from, to)) return;
+      visible.push(row);
+      if (row.getAttribute('data-status') === 'paid') {
+        verifiedCount++;
+        verifiedCents += rowCents(row);
+      }
     });
-
-    if (visibleMeta) visibleMeta.textContent = shown + ' of ' + rows.length + ' shown';
-    if (footVisible) footVisible.textContent = shown;
-    if (noResults) noResults.hidden = shown !== 0;
+    var statusText = chosenStatus;
+    if (status && status.options[status.selectedIndex]) {
+      statusText = status.options[status.selectedIndex].text;
+    }
+    return {
+      query: query,
+      chosenStatus: chosenStatus,
+      statusText: statusText,
+      from: from,
+      to: to,
+      rangeLabel: rangeLabel(from, to),
+      visible: visible,
+      verifiedCount: verifiedCount,
+      verifiedTotal: verifiedCents / 100
+    };
   }
 
-  search.addEventListener('input', applyFilters);
-  status.addEventListener('change', function () {
-    var chosen = status.value;
-    var serverBacked = chosen === 'all' || chosen === 'paid' || chosen === 'pending';
-    if (serverBacked && chosen !== serverStatus) {
-      window.location.href = 'payments.php?status=' + encodeURIComponent(chosen);
-      return;
+  function syncPreset() {
+    var from = dateFrom ? dateFrom.value : '';
+    var to = dateTo ? dateTo.value : '';
+    var today = localIsoDate(new Date());
+    var yesterday = yesterdayIso();
+    var active = '';
+    if (!from && !to) {
+      active = 'all';
+    } else if (from && to && from === to) {
+      if (from === today) active = 'today';
+      else if (from === yesterday) active = 'yesterday';
     }
-    applyFilters();
+    presets.forEach(function (btn) {
+      var on = btn.getAttribute('data-preset') === active;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  function updateReportSummary(state) {
+    var show = !!state.from || !!state.to || state.chosenStatus === 'paid';
+    if (revenueSummary) revenueSummary.hidden = !show;
+    if (summaryTotal) summaryTotal.textContent = money(state.verifiedTotal);
+    if (summaryCount) {
+      summaryCount.textContent = state.verifiedCount + ' verified payment' + (state.verifiedCount === 1 ? '' : 's');
+    }
+    if (summaryRange) summaryRange.textContent = state.rangeLabel;
+
+    var generated = new Date().toLocaleString();
+    if (printReportMeta) {
+      printReportMeta.textContent = 'Generated ' + generated +
+        ' · Date range: ' + state.rangeLabel +
+        ' · Status: ' + state.statusText +
+        ' · Search: ' + (state.query || 'All');
+    }
+    if (printReportTotal) {
+      printReportTotal.textContent = 'Verified payments: ' + state.verifiedCount +
+        ' · Filtered verified revenue: ' + money(state.verifiedTotal);
+    }
+  }
+
+  function applyFilters() {
+    var state = currentState();
+    rows.forEach(function (row) {
+      row.hidden = state.visible.indexOf(row) === -1;
+    });
+    if (visibleMeta) visibleMeta.textContent = state.visible.length + ' of ' + rows.length + ' shown';
+    if (footVisible) footVisible.textContent = state.visible.length;
+    if (noResults) noResults.hidden = state.visible.length !== 0;
+    updateReportSummary(state);
+    syncPreset();
+  }
+
+  window.fitxPaymentReportState = currentState;
+
+  if (search) search.addEventListener('input', applyFilters);
+  if (status) {
+    status.addEventListener('change', function () {
+      var chosen = status.value;
+      var serverBacked = chosen === 'all' || chosen === 'paid' || chosen === 'pending';
+      if (serverBacked && chosen !== serverStatus) {
+        window.location.href = 'payments.php?status=' + encodeURIComponent(chosen);
+        return;
+      }
+      applyFilters();
+    });
+  }
+  if (dateFrom) dateFrom.addEventListener('change', applyFilters);
+  if (dateTo) dateTo.addEventListener('change', applyFilters);
+
+  presets.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var preset = btn.getAttribute('data-preset');
+      var today = localIsoDate(new Date());
+      if (preset === 'today') {
+        if (dateFrom) dateFrom.value = today;
+        if (dateTo) dateTo.value = today;
+      } else if (preset === 'yesterday') {
+        var yesterday = yesterdayIso();
+        if (dateFrom) dateFrom.value = yesterday;
+        if (dateTo) dateTo.value = yesterday;
+      } else {
+        if (dateFrom) dateFrom.value = '';
+        if (dateTo) dateTo.value = '';
+      }
+      applyFilters();
+    });
   });
-  dateFrom.addEventListener('change', applyFilters);
-  dateTo.addEventListener('change', applyFilters);
 
   if (reset) {
     reset.addEventListener('click', function () {
-      search.value = '';
-      status.value = initialStatus;
-      dateFrom.value = '';
-      dateTo.value = '';
+      if (search) search.value = '';
+      if (status) status.value = initialStatus;
+      if (dateFrom) dateFrom.value = '';
+      if (dateTo) dateTo.value = '';
       applyFilters();
-      search.focus();
+      if (search) search.focus();
     });
   }
+
+  window.addEventListener('beforeprint', function () {
+    updateReportSummary(currentState());
+  });
 
   applyFilters();
 })();
@@ -1703,18 +1895,59 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
 (function () {
   var exportBtn = document.getElementById('exportCsv');
   var printBtn = document.getElementById('printPage');
-  var rows = Array.prototype.slice.call(document.querySelectorAll('.payment-row'));
 
   function csvCell(value) {
     return '"' + String(value == null ? '' : value).replace(/"/g, '""') + '"';
   }
 
+  function money(value) {
+    return '\u20B1' + Number(value || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function fallbackState() {
+    var visible = Array.prototype.slice.call(document.querySelectorAll('.payment-row')).filter(function (row) { return !row.hidden; });
+    var verifiedCents = 0;
+    var verifiedCount = 0;
+    visible.forEach(function (row) {
+      if (row.getAttribute('data-status') !== 'paid') return;
+      verifiedCount++;
+      var raw = parseFloat(row.getAttribute('data-amount-raw') || '0');
+      verifiedCents += isNaN(raw) ? 0 : Math.round(raw * 100);
+    });
+    return {
+      query: '',
+      chosenStatus: 'all',
+      statusText: 'All statuses',
+      from: '',
+      to: '',
+      rangeLabel: 'All dates',
+      visible: visible,
+      verifiedCount: verifiedCount,
+      verifiedTotal: verifiedCents / 100
+    };
+  }
+
+  function reportState() {
+    return typeof window.fitxPaymentReportState === 'function' ? window.fitxPaymentReportState() : fallbackState();
+  }
+
   if (exportBtn) {
     exportBtn.addEventListener('click', function () {
-      var visible = rows.filter(function (row) { return !row.hidden; });
+      var state = reportState();
+      var generated = new Date().toLocaleString();
+      var dateStamp = (state.from && state.to && state.from === state.to) ? state.from : new Date().toISOString().slice(0, 10);
       var statusNames = { paid: 'Completed', pending: 'Pending', failed: 'Failed', refunded: 'Refunded' };
-      var lines = [['Transaction ID', 'Member', 'Email', 'Plan', 'Amount', 'Reference', 'Status', 'Date'].map(csvCell).join(',')];
-      visible.forEach(function (row) {
+      var lines = [];
+      lines.push(['FitX Payment Records Report'].map(csvCell).join(','));
+      lines.push(['Generated', generated].map(csvCell).join(','));
+      lines.push(['Date range', state.rangeLabel].map(csvCell).join(','));
+      lines.push(['Status filter', state.statusText].map(csvCell).join(','));
+      lines.push(['Search', state.query || 'All'].map(csvCell).join(','));
+      lines.push(['Verified payments', state.verifiedCount].map(csvCell).join(','));
+      lines.push(['Filtered verified revenue', money(state.verifiedTotal)].map(csvCell).join(','));
+      lines.push('');
+      lines.push(['Transaction ID', 'Member', 'Email', 'Plan', 'Amount', 'Reference', 'Status', 'Date'].map(csvCell).join(','));
+      state.visible.forEach(function (row) {
         lines.push([
           row.dataset.txn,
           row.dataset.name,
@@ -1726,11 +1959,13 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
           row.dataset.dateLabel
         ].map(csvCell).join(','));
       });
+      lines.push('');
+      lines.push(['Total verified revenue', '', '', '', money(state.verifiedTotal), '', '', ''].map(csvCell).join(','));
       var blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
       var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
       a.href = url;
-      a.download = 'fitx-payments-' + new Date().toISOString().slice(0, 10) + '.csv';
+      a.download = 'fitx-payments-' + dateStamp + '.csv';
       document.body.appendChild(a);
       a.click();
       a.remove();
