@@ -846,7 +846,7 @@ if ($daily_count > 0 && !in_array($daily_selected_key, $daily_date_keys, true)) 
 
   <!-- STATS -->
   <div class="stats-grid">
-    <div class="scard">
+    <div class="scard" data-live="analytics-members">
       <div class="scard-icon ic-blue">👥</div>
       <div class="scard-copy">
         <div class="scard-val"><?= $total_members ?></div>
@@ -862,7 +862,7 @@ if ($daily_count > 0 && !in_array($daily_selected_key, $daily_date_keys, true)) 
         <div class="scard-note <?= $rev_monthly['diff_pct']>=0?'up':'dn' ?>" id="revenueCardNote"><?= $rev_monthly['diff_pct']>=0?'↑':'↓' ?> <?= abs($rev_monthly['diff_pct']) ?>% <?= htmlspecialchars($rev_monthly['prev_label'], ENT_QUOTES, 'UTF-8') ?> · <?= htmlspecialchars($rev_monthly['range'], ENT_QUOTES, 'UTF-8') ?></div>
       </div>
     </div>
-    <div class="scard">
+    <div class="scard" data-live="analytics-workouts">
       <div class="scard-icon ic-amber">🏋️</div>
       <div class="scard-copy">
         <div class="scard-val"><?= $workouts_month ?></div>
@@ -870,7 +870,7 @@ if ($daily_count > 0 && !in_array($daily_selected_key, $daily_date_keys, true)) 
         <div class="scard-note">All members combined</div>
       </div>
     </div>
-    <div class="scard">
+    <div class="scard" data-live="analytics-revenue-total">
       <div class="scard-icon ic-red">💳</div>
       <div class="scard-copy">
         <div class="scard-val money">₱<?= number_format($revenue_total,0) ?></div>
@@ -944,7 +944,7 @@ if ($daily_count > 0 && !in_array($daily_selected_key, $daily_date_keys, true)) 
         </div>
       </div>
       <div class="section-body">
-        <div class="kpi-row">
+        <div class="kpi-row" data-live="analytics-kpis">
           <div class="kpi-card">
             <div class="kpi-icon">⏳</div>
             <div class="kpi-val"><?= $pending_payments ?></div>
@@ -978,7 +978,7 @@ if ($daily_count > 0 && !in_array($daily_selected_key, $daily_date_keys, true)) 
           <div class="table-wrap">
             <table class="data-table">
               <thead><tr><th>#</th><th>Member</th><th class="num">Workouts</th></tr></thead>
-              <tbody>
+              <tbody data-live="analytics-top-members">
                 <?php foreach($top_members as $i=>$m): ?>
                 <tr>
                   <td><span class="rank-badge"><?= $i+1 ?></span></td>
@@ -1033,7 +1033,7 @@ if ($daily_count > 0 && !in_array($daily_selected_key, $daily_date_keys, true)) 
         <div class="table-wrap">
           <table class="data-table">
             <thead><tr><th>Member</th><th class="num">Joined</th></tr></thead>
-            <tbody>
+            <tbody data-live="analytics-new-members">
               <?php foreach($new_this_month as $m): ?>
               <tr>
                 <td>

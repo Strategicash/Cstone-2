@@ -943,7 +943,7 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
     <span>Members submit a <strong>reference number</strong> and an optional proof photo when they pay. Verify the record to activate the matching plan automatically.</span>
   </div>
 
-  <div class="stats-grid">
+  <div class="stats-grid" data-live="payments-stats">
     <div class="scard">
       <div class="scard-icon ic-amber">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
@@ -989,7 +989,7 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
       </div>
     </div>
 
-    <div class="tabs">
+    <div class="tabs" data-live="payments-tabs">
       <a href="payments.php?status=all" class="tab <?= $filter === 'all' ? 'on' : '' ?>">All <span class="tab-n"><?= $pending_count + $paid_count ?></span></a>
       <a href="payments.php?status=pending" class="tab <?= $filter === 'pending' ? 'on' : '' ?>">Pending <span class="tab-n"><?= $pending_count ?></span></a>
       <a href="payments.php?status=paid" class="tab <?= $filter === 'paid' ? 'on' : '' ?>">Paid <span class="tab-n"><?= $paid_count ?></span></a>
@@ -1068,7 +1068,7 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
               <th scope="col" class="th-actions">Actions</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody data-live="payments-rows">
             <?php foreach ($rows as $row): ?>
             <?php
               $status_key = strtolower((string)$row['status']);
@@ -1181,7 +1181,7 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
     </div>
 
     <div class="table-foot">
-      <span><strong id="footVisibleCount"><?= count($rows) ?></strong> of <?= count($rows) ?> transaction<?= count($rows) === 1 ? '' : 's' ?> shown</span>
+      <span><strong id="footVisibleCount"><?= count($rows) ?></strong> of <strong id="footTotalCount"><?= count($rows) ?></strong> transaction<?= count($rows) === 1 ? '' : 's' ?> shown</span>
       <span><?= $pending_count ?> pending verification<?= $pending_count === 1 ? '' : 's' ?></span>
     </div>
 
@@ -1424,7 +1424,9 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
 })();
 
 (function () {
-  var rows = Array.prototype.slice.call(document.querySelectorAll('.payment-row'));
+  function getRows() {
+    return Array.prototype.slice.call(document.querySelectorAll('#paymentsTable .payment-row'));
+  }
   var search = document.getElementById('paymentSearch');
   var status = document.getElementById('statusFilter');
   var dateFrom = document.getElementById('dateFrom');
@@ -1433,6 +1435,7 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
   var presets = Array.prototype.slice.call(document.querySelectorAll('.date-preset'));
   var visibleMeta = document.getElementById('visibleMeta');
   var footVisible = document.getElementById('footVisibleCount');
+  var footTotal = document.getElementById('footTotalCount');
   var noResults = document.getElementById('noResultsRow');
   var revenueSummary = document.getElementById('revenueSummary');
   var summaryTotal = document.getElementById('summaryTotal');
@@ -1524,7 +1527,8 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
     var visible = [];
     var verifiedCents = 0;
     var verifiedCount = 0;
-    rows.forEach(function (row) {
+    var list = getRows();
+    list.forEach(function (row) {
       if (!matches(row, query.toLowerCase(), chosenStatus, from, to)) return;
       visible.push(row);
       if (row.getAttribute('data-status') === 'paid') {
@@ -1592,17 +1596,20 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
 
   function applyFilters() {
     var state = currentState();
-    rows.forEach(function (row) {
+    var list = getRows();
+    list.forEach(function (row) {
       row.hidden = state.visible.indexOf(row) === -1;
     });
-    if (visibleMeta) visibleMeta.textContent = state.visible.length + ' of ' + rows.length + ' shown';
+    if (visibleMeta) visibleMeta.textContent = state.visible.length + ' of ' + list.length + ' shown';
     if (footVisible) footVisible.textContent = state.visible.length;
+    if (footTotal) footTotal.textContent = list.length;
     if (noResults) noResults.hidden = state.visible.length !== 0;
     updateReportSummary(state);
     syncPreset();
   }
 
   window.fitxPaymentReportState = currentState;
+  window.fitxPaymentFiltersRefresh = applyFilters;
 
   if (search) search.addEventListener('input', applyFilters);
   if (status) {
@@ -1656,6 +1663,13 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
   applyFilters();
 })();
 
+document.addEventListener('fitx:live-updated', function (e) {
+  var key = e.detail && e.detail.key;
+  if (key === 'payments-rows' && typeof window.fitxPaymentFiltersRefresh === 'function') {
+    window.fitxPaymentFiltersRefresh();
+  }
+});
+
 (function () {
   var approveModal = document.getElementById('approveModal');
   var pendingForm = null;
@@ -1665,18 +1679,18 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
   var approveAmount = document.getElementById('approveAmount');
   var confirmApprove = document.getElementById('confirmApprove');
 
-  document.querySelectorAll('form.approve-form').forEach(function (form) {
-    form.addEventListener('submit', function (e) {
-      if (!approveModal) return;
-      e.preventDefault();
-      var row = form.closest('.payment-row');
-      pendingForm = form;
-      if (approveMember) approveMember.textContent = row.dataset.name || '—';
-      if (approvePlan) approvePlan.textContent = row.dataset.plan || '—';
-      if (approveRef) approveRef.textContent = row.dataset.ref ? '#' + row.dataset.ref : 'No reference';
-      if (approveAmount) approveAmount.textContent = row.dataset.amount || '—';
-      openOverlay(approveModal);
-    });
+  document.addEventListener('submit', function (e) {
+    var form = e.target && e.target.closest ? e.target.closest('form.approve-form') : null;
+    if (!form || !approveModal) return;
+    var row = form.closest('.payment-row');
+    if (!row) return;
+    e.preventDefault();
+    pendingForm = form;
+    if (approveMember) approveMember.textContent = row.dataset.name || '—';
+    if (approvePlan) approvePlan.textContent = row.dataset.plan || '—';
+    if (approveRef) approveRef.textContent = row.dataset.ref ? '#' + row.dataset.ref : 'No reference';
+    if (approveAmount) approveAmount.textContent = row.dataset.amount || '—';
+    openOverlay(approveModal);
   });
 
   if (confirmApprove) {
@@ -1697,38 +1711,37 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
   var proofOpenLink = document.getElementById('proofOpenLink');
   var proofSub = document.getElementById('proofSub');
 
-  document.querySelectorAll('[data-proof-trigger]').forEach(function (link) {
-    link.addEventListener('click', function (e) {
-      if (!proofModal) return;
-      e.preventDefault();
-      var row = link.closest('.payment-row');
-      var url = link.getAttribute('data-proof') || link.getAttribute('href') || '';
-      var isImage = /\.(jpe?g|png|gif|webp|bmp|svg)(\?.*)?$/i.test(url);
+  document.addEventListener('click', function (e) {
+    var link = e.target && e.target.closest ? e.target.closest('[data-proof-trigger]') : null;
+    if (!link || !proofModal) return;
+    e.preventDefault();
+    var row = link.closest('.payment-row');
+    var url = link.getAttribute('data-proof') || link.getAttribute('href') || '';
+    var isImage = /\.(jpe?g|png|gif|webp|bmp|svg)(\?.*)?$/i.test(url);
 
-      if (proofSub && row) {
-        var member = row.dataset.name || 'Member';
-        var ref = row.dataset.ref ? ' · Reference #' + row.dataset.ref : '';
-        proofSub.textContent = 'Submitted by ' + member + ref;
-      }
-      if (proofOpenLink) proofOpenLink.href = url;
+    if (proofSub && row) {
+      var member = row.dataset.name || 'Member';
+      var ref = row.dataset.ref ? ' · Reference #' + row.dataset.ref : '';
+      proofSub.textContent = 'Submitted by ' + member + ref;
+    }
+    if (proofOpenLink) proofOpenLink.href = url;
 
-      if (proofImage) {
-        proofImage.onerror = function () {
-          proofImage.hidden = true;
-          if (proofFallback) proofFallback.classList.add('show');
-        };
-        if (isImage) {
-          proofImage.hidden = false;
-          proofImage.src = url;
-          if (proofFallback) proofFallback.classList.remove('show');
-        } else {
-          proofImage.hidden = true;
-          proofImage.removeAttribute('src');
-          if (proofFallback) proofFallback.classList.add('show');
-        }
+    if (proofImage) {
+      proofImage.onerror = function () {
+        proofImage.hidden = true;
+        if (proofFallback) proofFallback.classList.add('show');
+      };
+      if (isImage) {
+        proofImage.hidden = false;
+        proofImage.src = url;
+        if (proofFallback) proofFallback.classList.remove('show');
+      } else {
+        proofImage.hidden = true;
+        proofImage.removeAttribute('src');
+        if (proofFallback) proofFallback.classList.add('show');
       }
-      openOverlay(proofModal);
-    });
+    }
+    openOverlay(proofModal);
   });
 })();
 
@@ -1743,20 +1756,19 @@ $payment_members = payments_rows($conn, "SELECT u.id, u.full_name, u.email,
   var receiptAmount = document.getElementById('receiptAmount');
   var printReceipt = document.getElementById('printReceipt');
 
-  document.querySelectorAll('[data-receipt-trigger]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      if (!receiptModal) return;
-      var row = btn.closest('.payment-row');
-      if (!row) return;
-      if (receiptNo) receiptNo.textContent = row.dataset.txn || '—';
-      if (receiptMember) receiptMember.textContent = row.dataset.name || '—';
-      if (receiptEmail) receiptEmail.textContent = row.dataset.email || '—';
-      if (receiptPlan) receiptPlan.textContent = row.dataset.plan || '—';
-      if (receiptRef) receiptRef.textContent = row.dataset.ref ? '#' + row.dataset.ref : 'No reference';
-      if (receiptDate) receiptDate.textContent = row.dataset.dateLabel || '—';
-      if (receiptAmount) receiptAmount.textContent = row.dataset.amount || '—';
-      openOverlay(receiptModal);
-    });
+  document.addEventListener('click', function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest('[data-receipt-trigger]') : null;
+    if (!btn || !receiptModal) return;
+    var row = btn.closest('.payment-row');
+    if (!row) return;
+    if (receiptNo) receiptNo.textContent = row.dataset.txn || '—';
+    if (receiptMember) receiptMember.textContent = row.dataset.name || '—';
+    if (receiptEmail) receiptEmail.textContent = row.dataset.email || '—';
+    if (receiptPlan) receiptPlan.textContent = row.dataset.plan || '—';
+    if (receiptRef) receiptRef.textContent = row.dataset.ref ? '#' + row.dataset.ref : 'No reference';
+    if (receiptDate) receiptDate.textContent = row.dataset.dateLabel || '—';
+    if (receiptAmount) receiptAmount.textContent = row.dataset.amount || '—';
+    openOverlay(receiptModal);
   });
 
   if (printReceipt) {

@@ -178,7 +178,7 @@ function wtag($m) {
             <thead>
               <tr><th>Exercise</th><th>Muscle Group</th><th>Sets × Reps</th><th>Weight</th><th>Date</th><th>Status</th></tr>
             </thead>
-            <tbody>
+            <tbody data-live="workout-history">
               <?php if (empty($workout_history)): ?>
                 <tr><td colspan="6" style="color:var(--sub);text-align:center;padding:24px 0;">
                   No workouts logged yet. Use the form on the right to log your first session.

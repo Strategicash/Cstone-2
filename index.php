@@ -413,7 +413,7 @@ foreach (['facebook_url' => 'Facebook', 'instagram_url' => 'Instagram'] as $key 
     <p class="lead">Every plan includes RFID entry and the FitX member app.</p>
 
     <!-- EDIT: replace the plan names, prices and perks with FitX's real ones -->
-    <div class="plans" style="text-align:left">
+    <div class="plans" style="text-align:left" data-live="site-plans">
       <div class="plan">
         <div class="plan-name">Monthly</div>
         <?php if ($monthlyPrice > 0): ?>
@@ -465,7 +465,7 @@ foreach (['facebook_url' => 'Facebook', 'instagram_url' => 'Instagram'] as $key 
         <a href="#contact" class="btn-outline">Ask About Annual</a>
       </div>
     </div>
-    <p class="plans-foot">Daily pass <?= htmlspecialchars(site_price_label($dailyPrice)) ?> &middot; Weekly <?= htmlspecialchars(site_price_label($weeklyPrice)) ?></p>
+    <p class="plans-foot" data-live="site-prices">Daily pass <?= htmlspecialchars(site_price_label($dailyPrice)) ?> &middot; Weekly <?= htmlspecialchars(site_price_label($weeklyPrice)) ?></p>
   </div>
 </section>
 
@@ -477,7 +477,7 @@ foreach (['facebook_url' => 'Facebook', 'instagram_url' => 'Instagram'] as $key 
     <p class="lead">Drop by for a tour, or message us with your questions.</p>
 
     <div class="contact" style="text-align:left">
-      <div class="info-list">
+      <div class="info-list" data-live="site-info">
         <?php if ($siteAddress !== ''): ?>
         <div class="info">
           <div class="info-ic">&#128205;</div>

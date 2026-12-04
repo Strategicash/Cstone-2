@@ -627,7 +627,7 @@ $allMembers = $conn->query("SELECT id, full_name, email FROM users WHERE role = 
     <div class="table-wrap">
     <table>
       <thead><tr><th>Name</th><th>Email</th><th>Card Status</th></tr></thead>
-      <tbody>
+      <tbody data-live="rfid-enrolled">
         <?php while ($m = $enrolled->fetch_assoc()): ?>
           <tr>
             <td class="td-name"><span class="cell-ellip"><?= htmlspecialchars($m['full_name']) ?></span></td>

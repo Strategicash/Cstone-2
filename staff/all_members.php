@@ -923,7 +923,7 @@ function tab_link($key, $label, $count, $current, $search) {
     </div>
   </div>
 <!-- Stats -->
-  <div class="stats-grid">
+  <div class="stats-grid" data-live="members-stats">
     <div class="scard">
       <div class="scard-icon ic-blue">👥</div>
       <div class="scard-copy">
@@ -962,7 +962,7 @@ function tab_link($key, $label, $count, $current, $search) {
     <div class="section-head">
       <div class="head-left">
         <span class="section-title">Member List</span>
-        <span class="section-meta"><?= count($members) ?> shown</span>
+        <span class="section-meta" data-live="members-meta"><?= count($members) ?> shown</span>
       </div>
       <form method="GET" action="all_members.php" class="search-form" role="search">
         <input type="hidden" name="status" value="<?= htmlspecialchars($filter) ?>"/>
@@ -975,7 +975,7 @@ function tab_link($key, $label, $count, $current, $search) {
       </form>
     </div>
 
-    <div class="tabs">
+    <div class="tabs" data-live="members-tabs">
       <?= tab_link('all',      'All',           $total_members,  $filter, $search) ?>
       <?= tab_link('active',   'Active',        $total_active,   $filter, $search) ?>
       <?= tab_link('expiring', 'Expiring Soon', $total_expiring, $filter, $search) ?>
@@ -989,7 +989,7 @@ function tab_link($key, $label, $count, $current, $search) {
           <thead>
             <tr><th>Member</th><th>Membership</th><th>Expires</th><th>Last Visit</th><th>Visits (Month)</th><th>Joined</th><th class="th-actions">Actions</th></tr>
           </thead>
-          <tbody>
+          <tbody data-live="members-rows">
             <?php if (empty($members)): ?>
               <tr class="empty-row"><td colspan="7" class="members-empty">No members found.</td></tr>
             <?php else: foreach ($members as $m):

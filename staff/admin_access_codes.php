@@ -582,7 +582,7 @@ $codes = $conn->query("SELECT ac.id, ac.code, ac.status, ac.generated_at, ac.use
               <th class="col-actions th-actions">Actions</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody data-live="codes-rows">
             <?php while ($row = $codes->fetch_assoc()): ?>
             <tr class="code-row"
                 data-status="<?= htmlspecialchars($row['status']) ?>"
@@ -971,10 +971,6 @@ $codes = $conn->query("SELECT ac.id, ac.code, ac.status, ac.generated_at, ac.use
   var applyBtn = document.getElementById('applyFilters');
   var resetBtn = document.getElementById('clearFilters');
   var visibleMeta = document.getElementById('visibleMeta');
-  var noResults = document.getElementById('noResultsRow');
-  var emptyTitle = document.getElementById('emptyTitle');
-  var emptyCopy = document.getElementById('emptyCopy');
-  var emptyAction = document.getElementById('emptyAction');
   var footVisible = document.getElementById('footVisibleCount');
   var footTotal = document.getElementById('footTotalCount');
   var statTotal = document.getElementById('statTotal');
@@ -1022,6 +1018,10 @@ $codes = $conn->query("SELECT ac.id, ac.code, ac.status, ac.generated_at, ac.use
     });
 
     var total = rows.length;
+    var noResults = document.getElementById('noResultsRow');
+    var emptyTitle = document.getElementById('emptyTitle');
+    var emptyCopy = document.getElementById('emptyCopy');
+    var emptyAction = document.getElementById('emptyAction');
     if (visibleMeta) visibleMeta.textContent = total === 0 ? 'No codes' : shown + ' of ' + total + (total === 1 ? ' code' : ' codes');
     if (footVisible) footVisible.textContent = shown;
     if (footTotal) footTotal.textContent = total;
@@ -1059,16 +1059,16 @@ $codes = $conn->query("SELECT ac.id, ac.code, ac.status, ac.generated_at, ac.use
   if (typeFilter) typeFilter.addEventListener('change', applyFilters);
   if (applyBtn) applyBtn.addEventListener('click', applyFilters);
   if (resetBtn) resetBtn.addEventListener('click', resetFilters);
-  if (emptyAction) {
-    emptyAction.addEventListener('click', function () {
-      if (emptyAction.dataset.mode === 'generate') {
-        var opener = document.getElementById('openGenerateModal');
-        if (opener) opener.click();
-      } else {
-        resetFilters();
-      }
-    });
-  }
+  document.addEventListener('click', function (e) {
+    var action = e.target && e.target.closest ? e.target.closest('#emptyAction') : null;
+    if (!action) return;
+    if (action.dataset.mode === 'generate') {
+      var opener = document.getElementById('openGenerateModal');
+      if (opener) opener.click();
+    } else {
+      resetFilters();
+    }
+  });
 
   window.fitxRefreshCodes = function () {
     updateStats();
@@ -1078,6 +1078,13 @@ $codes = $conn->query("SELECT ac.id, ac.code, ac.status, ac.generated_at, ac.use
   updateStats();
   applyFilters();
 })();
+
+document.addEventListener('fitx:live-updated', function (e) {
+  var key = e.detail && e.detail.key;
+  if (key === 'codes-rows' && typeof window.fitxRefreshCodes === 'function') {
+    window.fitxRefreshCodes();
+  }
+});
 </script>
 </body>
 </html>

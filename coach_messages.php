@@ -52,7 +52,7 @@ $ru->close();
 $total_unread_inbox = array_sum($unread_by_member);
 $new_from_client = ($selected_id && isset($unread_by_member[$selected_id])) ? $unread_by_member[$selected_id] : 0;
 
-if ($selected_id && $new_from_client > 0) {
+if ($selected_id && $new_from_client > 0 && !FITX_LIVE_POLL) {
     $s = $conn->prepare("UPDATE messages SET read_at = NOW() WHERE receiver_id = ? AND sender_id = ? AND read_at IS NULL");
     $s->bind_param("ii", $coach_id, $selected_id);
     $s->execute();
@@ -179,7 +179,7 @@ $conn->close();
   <div class="chat-wrap">
 
     <!-- CLIENT LIST -->
-    <div class="chat-sidebar">
+    <div class="chat-sidebar" data-live="coach-chat-sidebar">
       <div class="chat-sidebar-hd">Premium Clients</div>
       <?php if(empty($clients)): ?>
         <div style="padding:16px;font-size:12px;color:var(--sub);">No premium clients assigned.</div>
@@ -202,7 +202,7 @@ $conn->close();
     <div class="chat-main">
       <?php if($selected_client): ?>
 
-      <div class="chat-header">
+      <div class="chat-header" data-live="coach-chat-header">
         <div class="chat-av"><?= strtoupper(substr($selected_client['full_name'],0,1)) ?></div>
         <div>
           <div class="chat-name"><?= htmlspecialchars($selected_client['full_name']) ?></div>
@@ -219,7 +219,7 @@ $conn->close();
       </div>
       <?php endif; ?>
 
-      <div class="messages-list" id="msgList">
+      <div class="messages-list" id="msgList" data-live="coach-messages-list" data-live-scroll="bottom">
         <?php if(empty($messages)): ?>
           <div style="text-align:center;color:var(--sub);font-size:13px;margin:auto;">No messages yet. Start the conversation!</div>
         <?php else: foreach($messages as $msg):

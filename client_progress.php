@@ -329,7 +329,7 @@ function mtag($m) {
     <?php else: ?>
 
     <div style="font-size:11px;color:var(--sub);font-weight:700;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:10px;">Select Client</div>
-    <div class="client-tabs">
+    <div class="client-tabs" data-live="client-tabs">
       <?php foreach($clients_list as $c): ?>
         <a href="client_progress.php?client=<?= $c['id'] ?>"
            class="client-tab <?= $c['id']===$selected_id ? 'active' : '' ?>">
@@ -341,7 +341,7 @@ function mtag($m) {
     <?php if($selected_client): ?>
 
     <!-- CLIENT HEADER -->
-    <div style="display:flex;align-items:center;gap:14px;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:16px 20px;margin-bottom:20px;">
+    <div data-live="client-header" style="display:flex;align-items:center;gap:14px;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:16px 20px;margin-bottom:20px;">
       <div style="width:42px;height:42px;border-radius:50%;background:var(--accent-dim);color:var(--accent);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;flex-shrink:0;">
         <?= strtoupper(substr($selected_client['full_name'],0,1)) ?>
       </div>
@@ -356,7 +356,7 @@ function mtag($m) {
     </div>
 
     <!-- STAT CARDS -->
-    <div class="stats-row">
+    <div class="stats-row" data-live="client-stats">
       <div class="stat-card">
         <div class="lbl">Total Workouts</div>
         <div class="val"><?= $total_workouts ?></div>
@@ -380,7 +380,7 @@ function mtag($m) {
     </div>
 
     <!-- CHARTS -->
-    <div class="g2">
+    <div class="g2" data-live="client-charts">
       <div class="card">
         <div class="ch"><div class="ct">Workouts per Month</div></div>
         <div class="bar-chart">
@@ -411,7 +411,7 @@ function mtag($m) {
     </div>
 
     <!-- LIFT PROGRESS + RECENT WORKOUTS -->
-    <div class="g2">
+    <div class="g2" data-live="client-activity">
       <div class="card">
         <div class="ch"><div class="ct">Lift Progress</div><span class="cs">Top lifts by weight</span></div>
         <?php if(empty($lift_progress)): ?>
@@ -465,7 +465,7 @@ function mtag($m) {
 
     <!-- BODY METRICS -->
     <div class="g2">
-      <div class="card">
+      <div class="card" data-live="client-metrics">
         <div class="ch">
           <div class="ct">Body Measurements</div>
           <span class="cs"><?= $latest_metrics ? date('M j, Y', strtotime($latest_metrics['recorded_at'])) : 'No data' ?></span>

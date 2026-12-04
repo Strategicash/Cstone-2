@@ -267,7 +267,7 @@ $conn->close();
   <div class="content">
 
     <!-- ── OVERVIEW STATS ── -->
-    <div class="stats-row">
+    <div class="stats-row" data-live="coach-stats">
       <div class="stat-box green">
         <div class="stat-val"><?= $total_clients ?></div>
         <div class="stat-lbl">Total Clients</div>
@@ -291,7 +291,7 @@ $conn->close();
       <div class="no-client">No clients assigned yet. Contact your admin to get clients assigned.</div>
     <?php else: ?>
 
-    <div class="clients-grid">
+    <div class="clients-grid" data-live="coach-clients">
       <?php foreach ($clients_list as $c): ?>
       <a href="coach_dashboard.php?client=<?= $c['id'] ?>" class="client-card <?= $c['id'] === $selected_id ? 'selected' : '' ?>">
         <?php if ($c['unread_msgs']): ?>
@@ -327,7 +327,7 @@ $conn->close();
       <div>
 
         <!-- PLAN OVERVIEW -->
-        <div class="card">
+        <div class="card" data-live="coach-plan">
           <div class="ch">
             <div class="ct">Active Workout Plan</div>
             <a href="workout_plans.php?client=<?= $selected_id ?>" class="plan-action-btn">
@@ -370,7 +370,7 @@ $conn->close();
         </div>
 
         <!-- RECENT ACTIVITY -->
-        <div class="card">
+        <div class="card" data-live="coach-recent">
           <div class="ch">
             <div class="ct">Recent Workouts</div>
             <a href="client_progress.php?client=<?= $selected_id ?>" class="cs" style="color:var(--accent);text-decoration:none;font-weight:600;">View Progress →</a>
@@ -401,7 +401,7 @@ $conn->close();
             <div class="ct">Messages</div>
             <span class="cs"><?= htmlspecialchars($selected_client['full_name']) ?></span>
           </div>
-          <div class="msg-list" id="msg-list">
+          <div class="msg-list" id="msg-list" data-live="coach-dashboard-messages" data-live-scroll="bottom">
             <?php if (empty($messages)): ?>
               <div style="color:var(--sub);font-size:12px;text-align:center;padding:20px 0;">No messages yet.</div>
             <?php else: foreach ($messages as $msg):

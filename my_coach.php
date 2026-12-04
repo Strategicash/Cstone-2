@@ -209,7 +209,7 @@ $day_short = ['Monday'=>'Mon','Tuesday'=>'Tue','Wednesday'=>'Wed','Thursday'=>'T
     <?php endif; ?>
   </div>
 
-  <div class="content">
+  <div class="content" data-live="my-coach">
 
     <?php if (!$coach): ?>
     <div class="empty">

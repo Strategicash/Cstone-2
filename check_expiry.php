@@ -13,6 +13,11 @@ if (!isset($conn) || !isset($_SESSION['user_id'])) {
     return;
 }
 
+// Live polling is read-only and must not downgrade accounts or redirect.
+if (defined('FITX_LIVE_POLL') && FITX_LIVE_POLL) {
+    return;
+}
+
 // Only process users currently flagged as premium in the session
 if (($_SESSION['tier'] ?? '') !== 'premium') {
     return;

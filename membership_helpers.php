@@ -33,6 +33,9 @@ function membership_price_setting_keys(): array
 
 function membership_ensure_column(mysqli $conn, string $table, string $column, string $definition): void
 {
+    if (defined('FITX_LIVE_POLL') && FITX_LIVE_POLL) {
+        return;
+    }
     $table = str_replace('`', '', $table);
     $column = str_replace('`', '', $column);
     $escaped = $conn->real_escape_string($column);
@@ -157,6 +160,9 @@ function membership_current_prices(mysqli $conn): array
  */
 function ensure_membership_schema(mysqli $conn): void
 {
+    if (defined('FITX_LIVE_POLL') && FITX_LIVE_POLL) {
+        return;
+    }
     static $ensured = false;
     if ($ensured) {
         return;

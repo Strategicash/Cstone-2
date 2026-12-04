@@ -239,7 +239,7 @@ $conn->close();
       </div>
 
       <!-- CURRENT PLAN PREVIEW -->
-      <div>
+      <div data-live="nutrition-current">
         <?php if($plan): ?>
         <div class="card">
           <div class="ch">

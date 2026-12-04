@@ -72,6 +72,7 @@ $pending = $conn->query("SELECT p.id, p.description, p.amount, p.reference_numbe
   <h2>Pending Payments</h2>
   <?php if (isset($_GET['approved'])): ?><p style="color:green">Payment approved.</p><?php endif; ?>
 
+  <div data-live="approve-payments">
   <?php if ($pending->num_rows === 0): ?>
     <p>No pending payments.</p>
   <?php endif; ?>
@@ -100,5 +101,6 @@ $pending = $conn->query("SELECT p.id, p.description, p.amount, p.reference_numbe
       </form>
     </div>
   <?php endwhile; ?>
+  </div>
 </body>
 </html>

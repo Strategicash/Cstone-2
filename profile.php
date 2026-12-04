@@ -177,7 +177,7 @@ $conn->close();
 
     <div class="card">
       <!-- PROFILE TOP — real name + real email, no hardcode -->
-      <div class="profile-top">
+      <div class="profile-top" data-live="profile-top">
         <div class="profile-av-big"><?= $avatar ?></div>
         <div>
           <div class="profile-name"><?= htmlspecialchars($user['full_name']) ?></div>

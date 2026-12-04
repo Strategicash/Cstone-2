@@ -44,7 +44,7 @@ if ($coach_id) {
     $r->execute();
     $new_from_coach = (int) ($r->get_result()->fetch_assoc()['c'] ?? 0);
     $r->close();
-    if ($new_from_coach > 0) {
+    if ($new_from_coach > 0 && !FITX_LIVE_POLL) {
         $s = $conn->prepare("UPDATE messages SET read_at = NOW() WHERE receiver_id = ? AND sender_id = ? AND read_at IS NULL");
         $s->bind_param("ii", $user_id, $coach_id);
         $s->execute();
@@ -185,7 +185,7 @@ $conn->close();
     </div>
   </div>
   <div class="chat-wrap">
-    <div class="chat-sidebar">
+    <div class="chat-sidebar" data-live="member-chat-sidebar">
       <div class="chat-sidebar-hd">Conversations</div>
       <?php if($coach): ?>
       <div class="convo-item active">
@@ -204,7 +204,7 @@ $conn->close();
       <?php endif; ?>
     </div>
     <div class="chat-main">
-      <div class="chat-header">
+      <div class="chat-header" data-live="member-chat-header">
         <div class="chat-av"><?= $coach_name ? strtoupper(substr($coach_name,0,1)) : '?' ?></div>
         <div>
           <div class="chat-name"><?= $coach_name ? htmlspecialchars($coach_name) : 'No Coach Assigned' ?></div>
@@ -220,7 +220,7 @@ $conn->close();
         </div>
       </div>
       <?php endif; ?>
-      <div class="messages-list" id="msgList">
+      <div class="messages-list" id="msgList" data-live="member-messages" data-live-scroll="bottom">
         <?php if(!$coach_id): ?>
           <div style="text-align:center;color:var(--sub);font-size:13px;padding:40px 20px;">
             You have not been assigned a coach yet. Please wait for admin to assign one.

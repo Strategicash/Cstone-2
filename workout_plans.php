@@ -622,7 +622,7 @@ $day_defaults = [
           </div>
           <table>
             <thead><tr><th>Plan</th><th>Phase</th><th>Dur.</th><th>Date</th><th>Status</th><th></th></tr></thead>
-            <tbody>
+            <tbody data-live="plan-history">
               <?php foreach ($all_plans as $i => $p): ?>
               <tr>
                 <td><?= htmlspecialchars($p['plan_name']) ?></td>

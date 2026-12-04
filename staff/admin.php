@@ -526,7 +526,7 @@ function duration_label($minutes) {
   <?php endif; ?>
 
   <!-- Stats -->
-  <div class="stats-grid" id="live-stats">
+  <div class="stats-grid" id="live-stats" data-live="admin-stats">
     <?php if ($can_members): ?>
     <div class="scard">
       <div class="scard-icon ic-blue">👥</div>
@@ -573,7 +573,7 @@ function duration_label($minutes) {
 
     <!-- Recent Payments feed -->
     <?php if ($can_payments): ?>
-    <div class="section">
+    <div class="section" data-live="admin-recent-payments">
       <div class="section-head">
         <span class="section-title">Recent Payments</span>
         <a href="payments.php" class="section-link">View all →</a>
@@ -602,7 +602,7 @@ function duration_label($minutes) {
 
     <!-- Currently Checked In -->
     <?php if ($can_checkins): ?>
-    <div class="section" id="live-active">
+    <div class="section" id="live-active" data-live="admin-active">
       <div class="section-head">
         <span class="section-title">Currently Checked In</span>
         <a href="admin_checkin.php" class="section-link">Kiosk →</a>
@@ -643,7 +643,7 @@ function duration_label($minutes) {
   <div class="two-col">
 
     <?php if ($can_checkins): ?>
-    <div class="section">
+    <div class="section" data-live="admin-recent-checkouts">
       <div class="section-head">
         <span class="section-title">Recent Check-Outs</span>
         <span class="pill basic"><?= $checked_out_today ?> today</span>
@@ -671,7 +671,7 @@ function duration_label($minutes) {
     <?php endif; ?>
 
   <?php if ($can_reports): ?>
-  <div class="section">
+  <div class="section" data-live="admin-revenue">
     <div class="section-head">
       <span class="section-title">Revenue Summary — <?= date('F Y') ?></span>
     </div>
@@ -693,7 +693,7 @@ function duration_label($minutes) {
 
   <!-- All Members -->
   <?php if ($can_members): ?>
-  <div class="section full-col">
+  <div class="section full-col" data-live="admin-members">
     <div class="section-head">
       <span class="section-title">All Members</span>
       <span class="pill basic"><?= count($all_members) ?> total</span>
@@ -820,41 +820,16 @@ function duration_label($minutes) {
     });
   }
   window.fitxTick = tick;
-  setInterval(tick, 15000);
+  window.FITX_LIVE_INTERVAL = 4000;
+  setInterval(tick, window.FITX_LIVE_INTERVAL);
   tick();
 })();
 
-// Live dashboard refresh (stats + currently checked-in list).
-(function () {
-  var REFRESH_MS = 10000, busy = false;
-  function ids(el) {
-    var l = Array.prototype.map.call(el.querySelectorAll('input[name="user_id"]'), function (i) { return i.value; });
-    return l.join(',') + '|' + (el.querySelector('.section-empty') ? 'empty' : '');
-  }
-  function refresh() {
-    if (busy || document.hidden) return;
-    busy = true;
-    fetch(location.pathname, { credentials: 'same-origin', cache: 'no-store' })
-      .then(function (r) { return r.ok ? r.text() : ''; })
-      .then(function (html) {
-        if (!html) return;
-        var doc = new DOMParser().parseFromString(html, 'text/html');
-        var nS = doc.getElementById('live-stats'), nA = doc.getElementById('live-active');
-        var cS = document.getElementById('live-stats'), cA = document.getElementById('live-active');
-        if (nS && cS && cS.textContent !== nS.textContent) cS.innerHTML = nS.innerHTML;
-        if (nA && cA && ids(cA) !== ids(nA)) {
-          cA.innerHTML = nA.innerHTML;
-          var now = Date.now();
-          cA.querySelectorAll('.dur, .ago').forEach(function (e) { e.dataset.t = now; });
-          if (window.fitxTick) window.fitxTick();
-        }
-      })
-      .catch(function () {})
-      .then(function () { busy = false; });
-  }
-  setInterval(refresh, REFRESH_MS);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
-})();
+document.addEventListener('fitx:live-updated', function () {
+  var now = Date.now();
+  document.querySelectorAll('.dur, .ago').forEach(function (e) { e.dataset.t = now; });
+  if (window.fitxTick) window.fitxTick();
+});
 </script>
 </body>
 </html>

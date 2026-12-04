@@ -518,7 +518,7 @@ $today_exercises = count(array_unique(array_column($today_logs, 'exercise')));
     </span>
   </div>
 
-  <div class="content">
+  <div class="content" data-live="my-plan">
 
     <?php if (!$plan): ?>
     <div class="empty">

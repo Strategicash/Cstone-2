@@ -317,7 +317,7 @@ $conn->close();
   <div class="content">
 
     <!-- STATS -->
-    <div class="stats-row">
+    <div class="stats-row" data-live="progress-stats">
       <div class="stat-card">
         <div class="lbl">Total Workouts</div>
         <div class="val"><?= $total_workouts ?></div>
@@ -342,7 +342,7 @@ $conn->close();
     </div>
 
     <!-- CHARTS -->
-    <div class="g2">
+    <div class="g2" data-live="progress-charts">
       <div class="card">
         <div class="ch"><div class="ct">Workouts per Month</div></div>
         <div class="bar-chart">
@@ -384,7 +384,7 @@ $conn->close();
       </div>
       <table>
         <thead><tr><th>Exercise</th><th>Starting</th><th>Current</th><th>Best</th><th>Change</th></tr></thead>
-        <tbody>
+        <tbody data-live="progress-lifts">
           <?php if (empty($lift_progress)): ?>
             <tr><td colspan="5" style="color:var(--sub);text-align:center;padding:20px 0;">No workout data yet.</td></tr>
           <?php else: foreach ($lift_progress as $l):

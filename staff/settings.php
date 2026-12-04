@@ -51,8 +51,6 @@ if ($_SERVER['REQUEST_METHOD']==='POST'&&isset($_POST['change_password'])) {
     }
 }
 
-$conn->query("CREATE TABLE IF NOT EXISTS gym_settings (id INT AUTO_INCREMENT PRIMARY KEY, skey VARCHAR(100) NOT NULL UNIQUE, sval TEXT DEFAULT NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)");
-
 if ($_SERVER['REQUEST_METHOD']==='POST'&&isset($_POST['update_gym'])) {
     $submitted_token = (string)($_POST['csrf_token'] ?? '');
     if (!hash_equals($settings_csrf, $submitted_token)) {
@@ -726,7 +724,7 @@ $r=$conn->query("SELECT COUNT(*) c FROM payments WHERE status='pending'"); $pend
       <a class="header-chip" href="payments.php" title="Review pending payments">
         <span class="header-chip-ico" aria-hidden="true">⏳</span>
         <span class="header-chip-copy">
-          <span class="header-chip-val"><?= $pending_payments ?></span>
+          <span class="header-chip-val" data-live="settings-pending" data-live-mode="text"><?= $pending_payments ?></span>
           <span class="header-chip-lbl">Pending payments</span>
         </span>
       </a>

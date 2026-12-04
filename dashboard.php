@@ -70,7 +70,7 @@ if ($tier === 'premium') {
 
 // ── Premium approval notification ────────────────────────
 $show_premium_notif = false;
-if ($tier === 'premium') {
+if (!FITX_LIVE_POLL && $tier === 'premium') {
     $r = $conn->prepare("SELECT id FROM payments WHERE user_id=? AND status='paid' AND notified=0 LIMIT 1");
     $r->bind_param("i", $user_id);
     $r->execute();
@@ -252,7 +252,7 @@ function mtag($m) {
     <?php endif; ?>
 
     <!-- STAT CARDS — clickable -->
-    <div class="stats-row">
+    <div class="stats-row" data-live="dashboard-stats">
       <a href="workouts.php" class="stat-card" style="text-decoration:none;display:block;transition:border-color 0.15s;" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
         <div class="lbl">Workouts / Month</div>
         <div class="val"><?= $workouts_month ?></div>
@@ -298,7 +298,7 @@ function mtag($m) {
         </div>
         <table>
           <thead><tr><th>Exercise</th><th>Sets × Reps</th><th>Weight</th><th>Date</th></tr></thead>
-          <tbody>
+          <tbody data-live="dashboard-workouts">
             <?php if (empty($recent_workouts)): ?>
               <tr><td colspan="4" style="color:var(--sub);text-align:center;padding:20px 0;">
                 No workouts logged yet. <a href="workouts.php" style="color:var(--accent);">Log your first workout →</a>
@@ -334,7 +334,7 @@ function mtag($m) {
         </div>
 
         <!-- MY COACH -->
-        <div class="card">
+        <div class="card" data-live="dashboard-coach">
           <div class="ch">
             <div class="ct">My Coach</div>
             <?php if ($tier === 'premium' && $coach): ?>
@@ -372,7 +372,7 @@ function mtag($m) {
     }
     [$bmi_label, $bmi_color] = bmi_category($metrics['bmi'] ?? null);
     ?>
-    <div class="card">
+    <div class="card" data-live="dashboard-metrics">
       <div class="ch">
         <div class="ct">Body Metrics Snapshot</div>
         <a href="body_metrics.php" class="ca">

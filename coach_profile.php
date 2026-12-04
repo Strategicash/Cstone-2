@@ -8,18 +8,20 @@ $coach_name = $_SESSION['full_name'];
 $success = '';
 $error   = '';
 
-// ── Auto-create schedule table ────────────────────────────────────────────────
-$conn->query("
-    CREATE TABLE IF NOT EXISTS coach_schedule (
-        id         INT AUTO_INCREMENT PRIMARY KEY,
-        coach_id   INT NOT NULL,
-        day_name   VARCHAR(10) NOT NULL,
-        start_time TIME NOT NULL,
-        end_time   TIME NOT NULL,
-        is_available TINYINT(1) DEFAULT 1,
-        UNIQUE KEY unique_coach_day (coach_id, day_name)
-    )
-");
+// ── Auto-create schedule table (skipped during read-only live polling) ───────
+if (!FITX_LIVE_POLL) {
+    $conn->query("
+        CREATE TABLE IF NOT EXISTS coach_schedule (
+            id         INT AUTO_INCREMENT PRIMARY KEY,
+            coach_id   INT NOT NULL,
+            day_name   VARCHAR(10) NOT NULL,
+            start_time TIME NOT NULL,
+            end_time   TIME NOT NULL,
+            is_available TINYINT(1) DEFAULT 1,
+            UNIQUE KEY unique_coach_day (coach_id, day_name)
+        )
+    ");
+}
 
 // ── Fetch coach data ──────────────────────────────────────────────────────────
 $r = $conn->prepare("SELECT full_name, email, specialties, bio FROM users WHERE id=?");
@@ -257,7 +259,7 @@ $day_short = ['Monday'=>'Mon','Tuesday'=>'Tue','Wednesday'=>'Wed','Thursday'=>'T
 
     <!-- PROFILE OVERVIEW -->
     <div class="card">
-      <div class="profile-top">
+      <div class="profile-top" data-live="coach-profile-top">
         <div class="profile-av"><?= $avatar ?></div>
         <div>
           <div class="profile-name"><?= htmlspecialchars($coach['full_name']) ?></div>
@@ -266,7 +268,7 @@ $day_short = ['Monday'=>'Mon','Tuesday'=>'Tue','Wednesday'=>'Wed','Thursday'=>'T
         </div>
       </div>
 
-      <div class="stats-mini">
+      <div class="stats-mini" data-live="coach-profile-stats">
         <div class="stat-mini"><div class="stat-mini-val"><?= $total_clients ?></div><div class="stat-mini-lbl">Clients</div></div>
         <div class="stat-mini"><div class="stat-mini-val"><?= $total_plans ?></div><div class="stat-mini-lbl">Plans</div></div>
         <div class="stat-mini">

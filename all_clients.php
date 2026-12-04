@@ -92,7 +92,7 @@ $conn->close();
     <div class="page-title">All Clients</div>
     <div class="coach-id">Logged in as <strong><?= htmlspecialchars($coach_name) ?></strong></div>
   </div>
-  <div class="content">
+  <div class="content" data-live="coach-all-clients">
     <div class="card">
       <div class="ch">
         <div class="ct">My Clients — <?= count($clients) ?></div>

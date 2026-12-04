@@ -16,6 +16,9 @@ const API_TOKEN_TTL_DAYS = 30;
 
 function auth_ensure_token_schema(mysqli $conn): void
 {
+    if (defined('FITX_LIVE_POLL') && FITX_LIVE_POLL) {
+        return;
+    }
     static $ensured = false;
     if ($ensured) {
         return;

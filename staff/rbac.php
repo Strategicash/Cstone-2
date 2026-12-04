@@ -86,6 +86,9 @@ function staff_is_staff(): bool
  */
 function staff_ensure_schema(mysqli $conn): void
 {
+    if (defined('FITX_LIVE_POLL') && FITX_LIVE_POLL) {
+        return;
+    }
     static $ensured = false;
     if ($ensured) {
         return;

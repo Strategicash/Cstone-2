@@ -212,7 +212,7 @@ function chg($new, $old, $unit='cm') {
     <?php endif; ?>
 
     <!-- TOP STATS -->
-    <div class="stat-top">
+    <div class="stat-top" data-live="metrics-stats">
       <div class="metric-big">
         <div class="lbl">Weight</div>
         <div class="val"><?= $latest ? $latest['weight_kg'] : '—' ?> <span style="font-size:14px;color:var(--sub)">kg</span></div>
@@ -244,7 +244,7 @@ function chg($new, $old, $unit='cm') {
     <div class="g2">
 
       <!-- CURRENT MEASUREMENTS -->
-      <div class="card">
+      <div class="card" data-live="metrics-current">
         <div class="ch">
           <div class="ct">Current Measurements</div>
           <?php if($latest): ?>
@@ -355,7 +355,7 @@ function chg($new, $old, $unit='cm') {
               <th>L.Leg</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody data-live="metrics-history">
             <?php foreach($history as $h): ?>
             <tr>
               <td><?= date('M j, Y', strtotime($h['recorded_at'])) ?></td>
